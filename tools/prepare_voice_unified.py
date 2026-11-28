@@ -18,10 +18,10 @@ def adapt_runtime(source, destination=None):
             tensor=struct.unpack_from('<H',blob,op+12)[0]
             channels=struct.unpack_from('<H',blob,header[6]+4*tensor)[0]
             max_group=max(max_group,channels*16)
-    if not 0<max_group<=30*1024: raise RuntimeError('Modelo excede staging interno de 30 KiB')
+    if not 0<max_group<=20*1024: raise RuntimeError('Modelo excede staging interno de 20 KiB')
     text=(source/'mmrt/mmrt_s3.c').read_text()
     replacements={
-        '#define W_STAGE_BYTES (32 * 1024)':'#define W_STAGE_BYTES (30 * 1024)',
+        '#define W_STAGE_BYTES (32 * 1024)':'#define W_STAGE_BYTES (20 * 1024)',
         'int mmrt_s3_stream_max_T = 250;':'int mmrt_s3_stream_max_T = 0;',
     }
     for old,new in replacements.items():
@@ -46,7 +46,7 @@ def adapt_runtime(source, destination=None):
     for size in ('W_STAGE_BYTES','2 * TILE * TILE_C'):
         text=text.replace(f'heap_caps_aligned_alloc(16, {size}, MALLOC_CAP_INTERNAL)',f'jr_stage_alloc({size})')
     (destination/'mmrt_s3.c').write_text(text,encoding='utf-8')
-    print('[OK] MMRT staging 30+30+8 KiB; max weight group:',max_group,'bytes; cooperative helper')
+    print('[OK] MMRT staging 20+20+8 KiB; max weight group:',max_group,'bytes; cooperative helper')
 
 def prepare(source=None):
     source=source or baby.source_tools.ensure_source()

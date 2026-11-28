@@ -4,6 +4,26 @@ Branch `test/voice-unified`; firmware `JrBot_V2.2_VOICE_UNIFIED`.
 Criada a partir de `main` V2.1 (`cb3c004`) e incorporando o teste BabyTalk/painel
 aprovado (`4c065844`). As branches aprovadas permanecem preservadas.
 
+## Revisão após o log 82 — teste pendente na placa
+
+- Staging reduzido de 30+30 KiB para **20+20 KiB**, com tiles de 8 KiB:
+  49152 bytes no total, 20 KiB a menos. O preparador verifica todos os grupos
+  de pesos do modelo (máximo de 10240 bytes). O modelo e os kernels SIMD são
+  preservados. Cada buffer ainda pode usar PSRAM quando não couber internamente.
+- A parada retorna timeout se a tarefa ainda estiver ativa após 4 segundos.
+  Nesse caso registra `autonomous_stop_pending`, mantém `stopping` e recusa
+  iniciar a Live ou religar a escuta. Aguarde a inferência terminar e solicite
+  desligar novamente para confirmar a liberação; não há exclusão forçada da tarefa.
+- A rotina de envio de vídeo permanece nesta revisão: o ajuste de fluxo será
+  medido separadamente para não misturar a avaliação da memória da escuta.
+- Teste três ciclos: Live por 30 s → encerrar → autônomo → Olá ESP → happy/sad
+  → fala manual no painel. Confira `JR_STT_BUFFER bytes=20480`, localização
+  internal/psram, `JR_STT_TIME`, retorno ao WakeNet e ausência de falha de memória.
+  Também teste desligar durante a inferência e tentar iniciar a Live em seguida.
+- Testes no computador cobrem timeout da tarefa real, estado de parada/repetição,
+  preparação do modelo e regressões TTS. Não substituem build Xtensa nem medem
+  a latência no ESP32. A V2.2 permanece experimental.
+
 ## Instalar e validar
 
 1. Feche painel/monitor que use a porta COM. Execute `INSTALAR.bat`
@@ -65,13 +85,10 @@ a estimativa inicial não substitui essa medição. Nenhum modelo TTS foi removi
   da saudação. O TTS manual mantém seus dois modelos e a liberação de buffers
   aprovada; não há prewarm concorrente com a escuta.
 - Captura 5 s com ganho 1x. Fecha o microfone antes de abrir/inferir BabyTalk.
-- O pool local usa exatamente `MMRT_S3_BUFFER_BYTES` (**73728 bytes**) e libera
-  a alocação ao terminar o motor. Substitui a reserva permanente de 86528 bytes
-  do pool upstream, que também atendia outro sintetizador não usado pelo JrBot.
-  Prefere RAM interna quando houver bloco contínuo e margem de 32 KiB; caso
-  contrário usa PSRAM alinhada a 16 bytes, possibilidade também oferecida pelo
-  pool upstream. `JR_STT_ARENA memory=internal/psram bytes=73728` informa a escolha.
-  O custo de latência da PSRAM precisa ser medido no hardware.
+- O runtime integrado usa três alocações separadas (20+20+8 KiB), preferindo
+  SRAM interna e recorrendo à PSRAM. `JR_STT_BUFFER` informa tamanho e escolha.
+  O provider de arena única de 73728 bytes pertence à implementação anterior
+  e permanece disponível apenas como código de suporte; não é usado no integrado.
 - A instância BabyTalk é fechada após cada inferência, inclusive em falha ou
   cancelamento. O modelo permanece mapeado em flash; o helper de inferência
   do upstream pode manter sua tarefa/semafóros entre interações.
@@ -131,7 +148,7 @@ ciclo passava de 19 s. A memória não esgotou; o maior bloco interno ficou em
 A integração agora gera uma cópia adaptada do driver MMRT fixado, mantendo o
 clone original intacto e os kernels assembly sem alteração:
 
-- Staging por núcleo: **30 KiB + 30 KiB**, tiles: **8 KiB**, alocados separadamente.
+- Staging por núcleo: **20 KiB + 20 KiB**, tiles: **8 KiB**, alocados separadamente.
   Cada bloco cabe nos 31 KiB observados; a alocação real depende do heap no momento.
 - `JR_STT_BUFFER bytes=... memory=internal/psram ok=...` registra cada bloco.
   A meta do teste é ver os três em `internal`; falhas internas ainda podem usar PSRAM.

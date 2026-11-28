@@ -39,7 +39,7 @@ class UnifiedTest(unittest.TestCase):
             prep.baby.prepare(source,folder)
             prep.adapt_runtime(source,folder)
             text=(folder/'mmrt_s3.c').read_text()
-            self.assertIn('#define W_STAGE_BYTES (30 * 1024)',text)
+            self.assertIn('#define W_STAGE_BYTES (20 * 1024)',text)
             self.assertIn('int mmrt_s3_stream_max_T = 0;',text)
             self.assertEqual(text.count('jr_stage_alloc(W_STAGE_BYTES)'),2)
             self.assertIn('jr_stage_alloc(2 * TILE * TILE_C)',text)
@@ -189,7 +189,7 @@ void esp_srmodel_deinit(srmodel_list_t*);
                 p=folder/name;p.parent.mkdir(exist_ok=True);p.write_text('#include "shim.h"\n')
             harness='#include "'+str(ROOT/'firmware/module_brain/jr_voice.c')+'"\n'+r'''
 #include <assert.h>
-static char trace[128];static int pos,fail_capture;static bool camera_reserved;
+static char trace[128];static int pos,fail_capture,stop_after_delay;static bool camera_reserved;
 static void mark(char ch){trace[pos++]=ch;trace[pos]=0;}
 bool jr_audio_bus_acquire(uint32_t ms){(void)ms;mark('A');return true;}
 void jr_audio_bus_release(void){mark('R');}
@@ -210,7 +210,8 @@ static void clean(model_iface_data_t *d){assert(d);}
 static const esp_wn_iface_t iface={.create=create,.destroy=destroy,.get_samp_chunksize=chunks,.get_samp_rate=rate,.clean=clean};
 char *esp_srmodel_filter(srmodel_list_t*m,const char*a,const char*b){(void)m;(void)a;(void)b;return "wn10_pt_olaesp";}
 const esp_wn_iface_t *esp_wn_handle_from_name(const char *n){(void)n;return &iface;}
-void vTaskDelay(int ms){(void)ms;}
+void vTaskDelay(int ms){(void)ms;if(stop_after_delay)voice_task_handle=NULL;}
+void esp_srmodel_deinit(srmodel_list_t *m){(void)m;}
 int i2s_new_channel(const i2s_chan_config_t*c,void*t,i2s_chan_handle_t*r){(void)c;(void)t;*r=(void*)2;return 0;}
 int i2s_channel_disable(i2s_chan_handle_t r){(void)r;return 0;}
 int i2s_del_channel(i2s_chan_handle_t r){(void)r;return 0;}
@@ -235,6 +236,10 @@ int main(void){
  assert(jr_voice_suspend_for_tts(20)==ESP_ERR_TIMEOUT && !tts_pause_requested);
  voice_status.running=false;
  assert(jr_voice_suspend_for_tts(10)==ESP_OK);jr_voice_resume_after_tts();
+ voice_task_handle=(void*)1;
+ assert(jr_voice_stop()==ESP_ERR_TIMEOUT && stop_requested && voice_task_handle);
+ stop_after_delay=1;
+ assert(jr_voice_stop()==ESP_OK && !voice_task_handle);
 }
 '''
             (folder/'test.c').write_text(harness)

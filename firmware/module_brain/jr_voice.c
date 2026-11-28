@@ -500,13 +500,13 @@ esp_err_t jr_voice_start(jr_voice_wake_cb_t wake_cb) {
     return ESP_OK;
 }
 
-void jr_voice_stop(void) {
+esp_err_t jr_voice_stop(void) {
     portENTER_CRITICAL(&voice_lock);
     TaskHandle_t task = voice_task_handle;
     portEXIT_CRITICAL(&voice_lock);
     if (!task) {
         voice_cleanup();
-        return;
+        return ESP_OK;
     }
 
     stop_requested = true;
@@ -514,9 +514,13 @@ void jr_voice_stop(void) {
         portENTER_CRITICAL(&voice_lock);
         bool done = voice_task_handle == NULL;
         portEXIT_CRITICAL(&voice_lock);
-        if (done) break;
+        if (done) return ESP_OK;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
+    portENTER_CRITICAL(&voice_lock);
+    bool done = voice_task_handle == NULL;
+    portEXIT_CRITICAL(&voice_lock);
+    return done ? ESP_OK : ESP_ERR_TIMEOUT;
 }
 
 void jr_voice_get_status(jr_voice_status_t *out) {

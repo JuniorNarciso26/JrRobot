@@ -91,12 +91,16 @@ const char *jr_brain_state_name(jr_brain_state_t state) {
 
 esp_err_t jr_brain_set_enabled(bool enabled) {
     portENTER_CRITICAL(&brain_lock);
-    if (brain_enabled == enabled) {
+    if (brain_state == JR_BRAIN_STOPPING && enabled) {
+        portEXIT_CRITICAL(&brain_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (brain_enabled == enabled && brain_state != JR_BRAIN_STOPPING) {
         portEXIT_CRITICAL(&brain_lock);
         return ESP_OK;
     }
     brain_state = enabled ? JR_BRAIN_STARTING : JR_BRAIN_STOPPING;
-    brain_enabled = enabled;
+    if (enabled) brain_enabled = true;
     portEXIT_CRITICAL(&brain_lock);
 
     if (enabled) {
@@ -139,8 +143,17 @@ esp_err_t jr_brain_set_enabled(bool enabled) {
     } else {
         set_event("autonomous_stopping");
         emit_event("JR_BRAIN event=autonomous_stopping");
-        jr_voice_stop();
+        esp_err_t err = jr_voice_stop();
+        if (err != ESP_OK) {
+            portENTER_CRITICAL(&brain_lock);
+            brain_last_error = err;
+            portEXIT_CRITICAL(&brain_lock);
+            set_event("autonomous_stop_pending");
+            emit_event("JR_BRAIN event=autonomous_stop_pending resources_released=0");
+            return err; /* Keep STOPPING; Live must not start over the active task. */
+        }
         portENTER_CRITICAL(&brain_lock);
+        brain_enabled = false;
         brain_state = JR_BRAIN_OFF;
         brain_last_error = ESP_OK;
         portEXIT_CRITICAL(&brain_lock);
