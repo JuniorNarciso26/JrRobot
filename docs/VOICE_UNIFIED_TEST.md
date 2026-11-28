@@ -162,3 +162,23 @@ Testes em host verificam preparação/limites do modelo, prioridade restaurada,
 captura, aliases, ciclo de WakeNet, handshake/timeout da pausa e TTS real com
 inferência/I2S simulados, incluindo fala manual coordenada e falha de pausa.
 Ainda não há compilação Xtensa nem medida da nova latência no hardware.
+
+## Duração ajustável da captura no painel
+
+No **Modo autônomo / voz**, use **Tempo de captura (segundos)** e **Aplicar tempo**.
+Aceita 1 a 5 segundos, com passos de 0,5; **Consultar tempo** lê o valor da placa.
+O padrão após reiniciar é 5 s; o ajuste vale até reiniciar o robô, sem nova instalação.
+Uma gravação já iniciada mantém sua duração; o novo valor vale na próxima captura.
+O buffer máximo continua de 5 s, mas a inferência recebe apenas as amostras gravadas.
+O prazo ainda é fixo, não há encerramento automático por silêncio nesta configuração.
+
+Protocolo Serial/HTTP de comandos: `stt_window` consulta; `stt_window 2000` aplica
+2 s. Resposta: `JR_OK stt_window_ms=2000 ... persistence=until_restart`.
+`JR_STT_LISTENING` informa `window_ms` usado; `JR_STT_CAPTURED` informa as amostras.
+Teste 2 s para palavras isoladas e aumente caso a fala não caiba inteira na janela.
+
+O log 72 mediu transcrição entre 1,71 e 1,74 s, contra cerca de 14 s no log 71.
+Os dois primeiros buffers ficaram internos e o terceiro ainda foi para PSRAM.
+A comparação entre tempos de captura deve considerar que a inferência também
+recebe menos áudio quando a janela diminui. Testes C verificam as durações,
+limites e alteração durante captura, tanto no motor persistente quanto sob demanda.

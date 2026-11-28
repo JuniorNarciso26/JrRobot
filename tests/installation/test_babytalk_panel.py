@@ -116,7 +116,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp)
             headers={
-                'esp_err.h':'typedef int esp_err_t;\n#define ESP_OK 0\n#define ESP_FAIL -1\n#define ESP_ERR_NO_MEM 2\n#define ESP_ERR_INVALID_STATE 3\n',
+                'esp_err.h':'typedef int esp_err_t;\n#define ESP_OK 0\n#define ESP_FAIL -1\n#define ESP_ERR_NO_MEM 2\n#define ESP_ERR_INVALID_ARG 4\n#define ESP_ERR_INVALID_STATE 3\n',
                 'driver/i2s_std.h':'#include <stddef.h>\n#include "esp_err.h"\ntypedef void* i2s_chan_handle_t;\nint i2s_channel_read(i2s_chan_handle_t,void*,size_t,size_t*,int);',
                 'esp_heap_caps.h':'#include <stddef.h>\n#define MALLOC_CAP_SPIRAM 1\n#define MALLOC_CAP_8BIT 2\n#define MALLOC_CAP_INTERNAL 4\nvoid *heap_caps_malloc(size_t,int);\nsize_t heap_caps_get_free_size(int);\nsize_t heap_caps_get_largest_free_block(int);',
                 'esp_timer.h':'#include <stdint.h>\nint64_t esp_timer_get_time(void);',
@@ -134,6 +134,8 @@ int main(void) {
 #include "jr_stt.h"
 #include "stt_engine.h"
 static int reads, calls, text_events,fail_at,cancel_at;
+static int expected_samples=80000;
+static bool change_window;
 static unsigned priority=5;
 unsigned uxTaskPriorityGet(void *task){(void)task;return priority;}
 void vTaskPrioritySet(void *task,unsigned p){(void)task;priority=p;}
@@ -160,6 +162,7 @@ void jr_usb_terminal_emit(const char*line){
 }
 int i2s_channel_read(i2s_chan_handle_t rx,void *out,size_t n,size_t *bytes,int timeout){
  (void)rx;(void)timeout;++reads;
+ if(change_window && reads==30)assert(jr_stt_set_window_ms(5000)==ESP_OK);
  if(reads==fail_at)return ESP_FAIL;
  if(reads==cancel_at)cancel=true;
  int32_t *raw=out;
@@ -167,7 +170,7 @@ int i2s_channel_read(i2s_chan_handle_t rx,void *out,size_t n,size_t *bytes,int t
  *bytes=n;return ESP_OK;
 }
 int stt_engine_run(const int16_t *pcm,int n,stt_result_t *r){
- ++calls;assert(n==80000 && reads==321);
+ ++calls;assert(n==expected_samples && reads==8+(expected_samples+255)/256);
 #if JRBOT_WITH_VOICE_UNIFIED
  assert(priority==1);
 #endif
@@ -204,6 +207,20 @@ assert(calls==1 && text_events==1 && face_calls==1 && command_count==1 && !strcm
  reads=0;cancel=false;cancel_in_model=false;face_fail=true;
  assert(jr_stt_capture((void*)1,&cancel)==ESP_OK);jr_stt_transcribe(&cancel);
  assert(face_calls==3 && command_count==2 && action_errors==1);
+ cancel=false;face_fail=false;transcript="happy";cancel_at=0;
+ assert(jr_stt_set_window_ms(0)==ESP_ERR_INVALID_ARG);
+ assert(jr_stt_set_window_ms(5500)==ESP_ERR_INVALID_ARG);
+ assert(jr_stt_set_window_ms(1200)==ESP_ERR_INVALID_ARG);
+ const unsigned windows[]={1000,1500,2000,3000,5000};
+ for(unsigned w=0;w<sizeof(windows)/sizeof(*windows);++w){
+   reads=0;expected_samples=16*windows[w];
+   assert(jr_stt_set_window_ms(windows[w])==ESP_OK && jr_stt_window_ms()==windows[w]);
+   assert(jr_stt_capture((void*)1,&cancel)==ESP_OK);jr_stt_transcribe(&cancel);
+ }
+ reads=0;expected_samples=16000;change_window=true;
+ assert(jr_stt_set_window_ms(1000)==ESP_OK);
+ assert(jr_stt_capture((void*)1,&cancel)==ESP_OK && jr_stt_window_ms()==5000);
+ jr_stt_transcribe(&cancel);
  jr_stt_close();cancel=false;
  assert(jr_stt_capture((void*)1,&cancel)==ESP_ERR_INVALID_STATE);
 }

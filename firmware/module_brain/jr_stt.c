@@ -20,6 +20,14 @@
 #define SAMPLES (5 * RATE)
 static int16_t *pcm;
 static bool captured;
+static volatile unsigned window_ms=5000;
+static unsigned captured_samples;
+unsigned jr_stt_window_ms(void) { return window_ms; }
+esp_err_t jr_stt_set_window_ms(unsigned milliseconds) {
+    if(milliseconds<1000 || milliseconds>5000 || milliseconds%500) return ESP_ERR_INVALID_ARG;
+    window_ms=milliseconds;
+    return ESP_OK;
+}
 static void emit(const char *line) {
     ESP_LOGI("jrbot_stt", "%s", line);
     jr_usb_terminal_emit(line);
@@ -35,7 +43,9 @@ esp_err_t jr_stt_open(void) {
 #endif
     pcm=heap_caps_malloc(SAMPLES*sizeof(*pcm), MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if (!pcm) { stt_engine_close(); return ESP_ERR_NO_MEM; }
-    emit("JR_STT_READY engine=babytalk language=en window_ms=5000 actions=happy_sad_aliases");
+    char ready[128];
+    snprintf(ready,sizeof(ready),"JR_STT_READY engine=babytalk language=en window_ms=%u actions=happy_sad_aliases",jr_stt_window_ms());
+    emit(ready);
     return ESP_OK;
 }
 void jr_stt_close(void) {
@@ -44,6 +54,8 @@ void jr_stt_close(void) {
 }
 esp_err_t jr_stt_capture(i2s_chan_handle_t rx, const volatile bool *cancel) {
     captured=false;
+    const unsigned duration=window_ms;
+    const unsigned target=RATE*duration/1000;
     if (!pcm || !rx) return ESP_ERR_INVALID_STATE;
     int32_t raw[256];
     /* Flush microphone startup transient before the capture prompt. */
@@ -53,24 +65,27 @@ esp_err_t jr_stt_capture(i2s_chan_handle_t rx, const volatile bool *cancel) {
         esp_err_t err=i2s_channel_read(rx,raw,sizeof(raw),&bytes,350);
         if(err!=ESP_OK || bytes!=sizeof(raw)) return ESP_FAIL;
     }
-    emit("JR_STT_LISTENING: FALE AGORA em ingles | janela=5s");
+    char prompt[112];
+    snprintf(prompt,sizeof(prompt),"JR_STT_LISTENING: FALE AGORA em ingles | window_ms=%u",duration);
+    emit(prompt);
     int peak=0; size_t count=0;
     const int64_t start=esp_timer_get_time();
-    while(count<SAMPLES) {
+    while(count<target) {
         if (*cancel) { emit("JR_STT_CANCELLED"); return ESP_ERR_INVALID_STATE; }
         size_t bytes=0;
         esp_err_t err=i2s_channel_read(rx,raw,sizeof(raw),&bytes,350);
         if(err!=ESP_OK || !bytes || bytes>sizeof(raw) || bytes%sizeof(*raw) ||
-           esp_timer_get_time()-start>8000000) {
+           esp_timer_get_time()-start>(int64_t)(duration+3000)*1000) {
             emit("JR_STT_ERROR stage=capture"); return ESP_FAIL;
         }
-        for(size_t j=0;j<bytes/sizeof(*raw) && count<SAMPLES;++j) {
+        for(size_t j=0;j<bytes/sizeof(*raw) && count<target;++j) {
             int value=raw[j]>>16; /* Same 1x PCM conversion validated in isolated test. */
             pcm[count++]=(int16_t)value;
             int magnitude=value<0 ? -value : value;
             if(magnitude>peak) peak=magnitude;
         }
     }
+    captured_samples=(unsigned)count;
     captured=true;
     char line[128];
     snprintf(line,sizeof(line),"JR_STT_CAPTURED samples=%u peak=%d gain=1",(unsigned)count,peak);
@@ -96,12 +111,12 @@ void jr_stt_transcribe(const volatile bool *cancel) {
     UBaseType_t priority=uxTaskPriorityGet(NULL);
     vTaskPrioritySet(NULL,1);
     int rc=stt_engine_open();
-    if (!rc) rc=stt_engine_run(pcm,SAMPLES,&result);
+    if (!rc) rc=stt_engine_run(pcm,(int)captured_samples,&result);
     stt_engine_close(); /* returns the SIMD arena before wake/TTS can reload */
     if (rc) mmrt_s3_deinit(); /* also unwind a partially failed engine_open */
     vTaskPrioritySet(NULL,priority);
 #else
-    int rc=stt_engine_run(pcm,SAMPLES,&result);
+    int rc=stt_engine_run(pcm,(int)captured_samples,&result);
 #endif
     if(*cancel) { emit("JR_STT_CANCELLED"); return; }
     if(rc) { emit("JR_STT_ERROR stage=inference"); return; }

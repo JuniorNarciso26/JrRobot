@@ -19,6 +19,9 @@
 #include "jr_face.h"
 #include "jr_camera_diag.h"
 #include "jr_brain.h"
+#if JRBOT_WITH_BABYTALK
+#include "jr_stt.h"
+#endif
 #include "jr_runtime_api.h"
 #include "jr_memory.h"
 #include "jr_memory_tasks.h"
@@ -178,6 +181,20 @@ static bool execute_command(const char *cmd, char *response, size_t cap) {
         while (*args==' ') args++;
         return jr_runtime_api_handle(args,response,cap);
     }
+#if JRBOT_WITH_BABYTALK
+    if (!strcmp(verb,"stt_window")) {
+        while (*args==' ') args++;
+        if (*args) {
+            char *end; errno=0;
+            unsigned long value=strtoul(args,&end,10);
+            while (*end==' ') end++;
+            if(errno || end==args || *end || value>5000 || jr_stt_set_window_ms((unsigned)value)!=ESP_OK)
+                goto invalid;
+        }
+        snprintf(response,cap,"JR_OK stt_window_ms=%u min_ms=1000 max_ms=5000 step_ms=500 persistence=until_restart",jr_stt_window_ms());
+        return true;
+    }
+#endif
     if (!strcmp(verb,"audio_volume") || !strcmp(verb,"volume")) {
         char *end; errno=0;
         long value = strtol(args,&end,10);
