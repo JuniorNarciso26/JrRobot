@@ -40,6 +40,7 @@ static const char *TAG = "jrbot_voice";
 static portMUX_TYPE voice_lock = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t voice_task_handle = NULL;
 static volatile bool stop_requested = false;
+static volatile bool tts_pause_requested, tts_paused;
 static bool bus_owned = false;
 static i2s_chan_handle_t rx_chan = NULL;
 static srmodel_list_t *models = NULL;
@@ -192,6 +193,7 @@ static void voice_cleanup(void) {
     free(pcm_buffer);
     pcm_buffer = NULL;
 
+    tts_paused=false; tts_pause_requested=false;
     voice_mode = JR_VOICE_MODE_NONE;
     portENTER_CRITICAL(&voice_lock);
     voice_status.running = false;
@@ -345,6 +347,27 @@ static void voice_task(void *arg) {
     const int chunk = voice_status.chunk_samples;
 
     while (!stop_requested) {
+#if JRBOT_WITH_VOICE_UNIFIED
+        if (tts_pause_requested) {
+            close_mic();
+            if (wn_data && wakenet) { wakenet->destroy(wn_data); wn_data=NULL; }
+            jr_stt_close();
+            tts_paused=true;
+            ESP_LOGI(TAG,"JR_VOICE_PAUSED reason=manual_tts");
+            while (tts_pause_requested && !stop_requested) vTaskDelay(pdMS_TO_TICKS(10));
+            if (stop_requested) break;
+            int restored_chunk=0, restored_rate=0;
+            esp_err_t restored=jr_stt_open();
+            if (restored==ESP_OK) restored=init_wakenet_ola_esp(&restored_chunk,&restored_rate);
+            if (restored==ESP_OK && (restored_chunk!=chunk || restored_rate!=voice_status.sample_rate))
+                restored=ESP_ERR_NOT_SUPPORTED;
+            if (restored==ESP_OK) restored=open_mic(restored_rate);
+            tts_paused=false;
+            if (restored!=ESP_OK) { status_error(restored); break; }
+            clean_detector();
+            ESP_LOGI(TAG,"JR_VOICE_RESUMED reason=manual_tts");
+        }
+#endif
         size_t bytes_read = 0;
         esp_err_t err = i2s_channel_read(rx_chan, raw_buffer,
                                          (size_t)chunk * sizeof(int32_t),
@@ -502,3 +525,15 @@ void jr_voice_get_status(jr_voice_status_t *out) {
     *out = voice_status;
     portEXIT_CRITICAL(&voice_lock);
 }
+
+esp_err_t jr_voice_suspend_for_tts(uint32_t timeout_ms) {
+    tts_pause_requested=true;
+    for(uint32_t waited=0;waited<timeout_ms;waited+=10) {
+        jr_voice_status_t current; jr_voice_get_status(&current);
+        if(tts_paused || !current.running) return ESP_OK;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    tts_pause_requested=false;
+    return ESP_ERR_TIMEOUT;
+}
+void jr_voice_resume_after_tts(void) { tts_pause_requested=false; }

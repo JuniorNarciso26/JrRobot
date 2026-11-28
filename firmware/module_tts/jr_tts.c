@@ -16,6 +16,9 @@
 #include "nvs.h"
 #include "jr_board.h"
 #include "jr_brain.h"
+#if JRBOT_WITH_VOICE_UNIFIED
+#include "jr_voice.h"
+#endif
 #include "jr_resource_manager.h"
 #include "jr_tts.h"
 
@@ -153,6 +156,7 @@ esp_err_t jr_tts_configure(const jr_tts_settings_t *settings)
 typedef struct {
     jr_tts_settings_t opts;
     char text[JR_TTS_MAX_TEXT_BYTES + 1];
+    bool voice_suspended;
     bool wake_reply;              /* Authorized only after WakeNet detected a user wakeword. */
     int64_t requested_us;
     TaskHandle_t wake_waiter;     /* WakeNet task: wait while microphone pins are released. */
@@ -560,7 +564,7 @@ finish:
 static esp_err_t synth_and_play(const jr_tts_job_t *job, uint32_t *audio_ms,
                                 uint32_t *synth_ms, float *rtf, bool cache_only)
 {
-    if (jr_brain_enabled() && !job->wake_reply) return ESP_ERR_INVALID_STATE;
+    if (jr_brain_enabled() && !job->wake_reply && !job->voice_suspended) return ESP_ERR_INVALID_STATE;
 
     if (job->wake_reply && !cache_only) {
         /* The normal path uses an immutable PCM clip, generated earlier when
@@ -724,7 +728,17 @@ static void voice_task(void *opaque)
     jr_tts_job_t *job = (jr_tts_job_t *)opaque;
     uint32_t audio_ms = 0, synth_ms = 0;
     float rtf = 0.0f;
-    esp_err_t err = synth_and_play(job, &audio_ms, &synth_ms, &rtf, false);
+    esp_err_t err=ESP_OK;
+#if JRBOT_WITH_VOICE_UNIFIED
+    if (!job->wake_reply) {
+        err=jr_voice_suspend_for_tts(25000);
+        job->voice_suspended=err==ESP_OK;
+    }
+#endif
+    if(err==ESP_OK) err=synth_and_play(job, &audio_ms, &synth_ms, &rtf, false);
+#if JRBOT_WITH_VOICE_UNIFIED
+    if(job->voice_suspended) jr_voice_resume_after_tts();
+#endif
     portENTER_CRITICAL(&state_lock);
     state.busy = false;
     state.last_error = err;
@@ -752,7 +766,9 @@ static esp_err_t start_speech(const char *utf8, bool from_wake)
         if (c < 32 && c != '\n' && c != '\t') return ESP_ERR_INVALID_ARG;
     }
 #if JRBOT_WITH_VTTS
+#if !JRBOT_WITH_VOICE_UNIFIED
     if (jr_brain_enabled() && !from_wake) return ESP_ERR_INVALID_STATE;
+#endif
     jr_tts_job_t *job = malloc(sizeof(*job));
     if (!job) return ESP_ERR_NO_MEM;
     portENTER_CRITICAL(&state_lock);
@@ -765,6 +781,7 @@ static esp_err_t start_speech(const char *utf8, bool from_wake)
     }
     job->opts = state.settings;
     job->requested_us = esp_timer_get_time();
+    job->voice_suspended = false;
     job->wake_reply = from_wake;
     job->wake_waiter = from_wake ? xTaskGetCurrentTaskHandle() : NULL;
     memcpy(job->text, utf8, length + 1);

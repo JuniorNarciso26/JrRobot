@@ -14,10 +14,11 @@ class BufferedTest(unittest.TestCase):
     def test_buffered_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = str(Path(tmp) / "stream")
-            subprocess.run([
-                "cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
-                "-ffunction-sections", "-fdata-sections", "-Itests/tts/host",
-                "-Ifirmware/module_tts", "-Ifirmware/core", "-Ifirmware/module_brain",
-                "tests/tts/buffered_host.c", "-Wl,--gc-sections", "-lm", "-pthread", "-o", binary,
-            ], cwd=ROOT, check=True)
-            subprocess.run([binary], check=True, timeout=15)
+            for unified in (0, 1):
+                subprocess.run([
+                    "cc", f"-DJRBOT_WITH_VOICE_UNIFIED={unified}", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                    "-ffunction-sections", "-fdata-sections", "-Itests/tts/host",
+                    "-Ifirmware/module_tts", "-Ifirmware/core", "-Ifirmware/module_brain",
+                    "tests/tts/buffered_host.c", "-Wl,--gc-sections", "-lm", "-pthread", "-o", binary,
+                ], cwd=ROOT, check=True)
+                subprocess.run([binary], check=True, timeout=15)

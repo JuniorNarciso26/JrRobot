@@ -13,6 +13,16 @@ static int fail_write, fail_task, fail_alloc;
 static _Atomic bool engine_done;
 static bool pipeline_mode, late_second, fail_second;
 static unsigned inference_calls;
+static bool brain_on;
+TaskHandle_t xTaskGetCurrentTaskHandle(void){assert(!"manual TTS must not wait as wake reply");return NULL;}
+void xTaskNotifyGive(TaskHandle_t task){(void)task;assert(!"manual TTS has no wake waiter");}
+unsigned ulTaskNotifyTake(int clear,uint32_t timeout){(void)clear;(void)timeout;assert(0);return 0;}
+#if JRBOT_WITH_VOICE_UNIFIED
+static _Atomic int pauses,resumes;
+static bool pause_held,deny_pause;
+esp_err_t jr_voice_suspend_for_tts(uint32_t timeout){assert(timeout==25000);pauses++;if(deny_pause)return ESP_ERR_TIMEOUT;pause_held=true;return ESP_OK;}
+void jr_voice_resume_after_tts(void){assert(pause_held);pause_held=false;resumes++;}
+#endif
 static size_t largest_block = 4*1024*1024;
 static unsigned text_calls;
 static const char *expected_text;
@@ -48,7 +58,7 @@ __asm__(".global _binary_model_s_vtts_start\n_binary_model_s_vtts_start: .byte 0
 void *heap_caps_aligned_alloc(size_t align,size_t n,int caps) {(void)align;return heap_caps_malloc(n,caps);}
 size_t heap_caps_get_largest_free_block(int caps) {(void)caps;return largest_block;}
 size_t heap_caps_get_free_size(int caps) {(void)caps;return largest_block;}
-bool jr_brain_enabled(void) {return false;}
+bool jr_brain_enabled(void) {return brain_on;}
 bool jr_resource_i2s_acquire(jr_i2s_owner_t owner,uint32_t ms,const char *reason) {(void)owner;(void)ms;(void)reason;return true;}
 void jr_resource_i2s_release(jr_i2s_owner_t owner,const char *reason) {(void)owner;(void)reason;}
 void vTaskPrioritySet(TaskHandle_t task,unsigned priority) {(void)task;assert(priority==5 && engine_done && writes==0);}
@@ -156,6 +166,23 @@ static void run_brand_regression(void) {
     dense[JR_TTS_MAX_TEXT_BYTES]=0;
     assert(!brand_pronunciation(dense,out,sizeof(out)));
 }
+#if JRBOT_WITH_VOICE_UNIFIED
+static void run_manual_coordinator(void) {
+    for(int failure=0;failure<2;++failure) {
+        writes=0;captured_count=0;text_calls=0;inference_calls=0;engine_done=false;
+        fail_task=fail_write=fail_alloc=0;pipeline_mode=false;
+        brain_on=true;deny_pause=failure;expected_text="Olá Valentina";
+        state.settings.enabled=true;state.settings.model='s';state.settings.volume=100;state.settings.speed=1;
+        assert(jr_tts_say(expected_text)==ESP_OK);
+        for(int i=0;i<5000;++i){jr_tts_status_t status;jr_tts_get_status(&status);if(!status.busy)break;vTaskDelay(1);}
+        jr_tts_status_t status;jr_tts_get_status(&status);assert(!status.busy && !pause_held);
+        assert(status.last_error==(failure?ESP_ERR_TIMEOUT:ESP_OK));
+        assert(failure?writes==0:writes>0);
+        assert(allocations==0 && channels==0);
+    }
+    assert(pauses==2 && resumes==1);brain_on=false;
+}
+#endif
 int main(void) {
     synth_mutex=xSemaphoreCreateBinary();xSemaphoreGive(synth_mutex);
     run_buffered(false,false,false);
@@ -169,6 +196,9 @@ int main(void) {
     run_pipeline(false,false,false,true);
     run_wake_cache_regression();
     run_brand_regression();
+#if JRBOT_WITH_VOICE_UNIFIED
+    run_manual_coordinator();
+#endif
     vSemaphoreDelete(synth_mutex);
     float raw[]={-2,-0.5f,0,0.5f,2};int16_t clip[5]={0};
     jr_tts_synth_t c={.pcm=clip,.cap=5};assert(on_pcm(raw,5,&c)==0);assert(clip[0]==-32767 && clip[4]==32767 && c.count==5);assert(on_pcm(raw,1,&c)==1 && c.error==ESP_ERR_INVALID_SIZE);

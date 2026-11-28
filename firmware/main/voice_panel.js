@@ -22,7 +22,7 @@
   panel.hidden = true;
   panel.innerHTML =
     '<h2>Voz do JrBot · vTTS pt-BR offline</h2>' +
-    '<p class="voice-help">Personalize a voz sintetizada pelo ESP32-S3, sem internet. Os ajustes ficam salvos; a fala manual inicia desligada após reiniciar. No modo Autônomo, o comando Olá ESP recebe uma resposta de voz curta.</p>' +
+    '<p class="voice-help">Personalize a voz sintetizada pelo ESP32-S3, sem internet. Os ajustes ficam salvos; a fala manual inicia desligada após reiniciar. No modo Autônomo, Olá ESP dá um bip e abre a captura de comando.</p>' +
     '<label><input type="checkbox" id="jr-voice-enabled"> Ativar sintetizador de voz</label>' +
     '<div class="voice-grid" style="margin-top:15px">' +
       '<label>Modelo<select id="jr-voice-model"><option value="s">Lite (S) · menor consumo</option><option value="m">Quality (M) · melhor qualidade</option></select></label>' +
@@ -36,7 +36,7 @@
     '<div class="voice-actions"><button type="button" id="jr-voice-save" class="primary">Salvar ajustes</button><button type="button" id="jr-voice-refresh">Consultar estado</button></div>' +
     '<label>Texto para falar (até 1.200 bytes)<textarea id="jr-voice-text" maxlength="1200">Olá! Eu sou o JrBot. Minhas habilidades são ouvir, falar e me expressar. Estou aprendendo a entender você e a responder cada vez melhor. Posso ajudar com perguntas, compartilhar informações e participar das suas ideias. Este é o nosso teste padrão de voz: vou falar esta mensagem inteira, do começo ao fim. Como posso ajudar você hoje?</textarea></label>' +
     '<div class="voice-actions"><button type="button" id="jr-voice-speak" class="primary">Fazer o JrBot falar</button></div>' +
-    '<p class="voice-help">Para usar o botão Fazer o JrBot falar, desative Autônomo/WakeNet e encerre a Live. No modo Autônomo, Olá ESP já recebe uma resposta falada e a escuta retorna após a reprodução. A resposta automática usa a voz Lite S (pré-gerada na PSRAM ao ativar Autônomo); o volume, ganho e filtro continuam ajustáveis. Ganho alto pode distorcer; comece em 6 dB.</p>' +
+    '<p class="voice-help">Encerre a Live antes de falar. Na integração de voz, a fala manual aguarda a escuta liberar os recursos, pausa o reconhecimento e o retoma ao terminar. Ative a fala manual no controle acima; ela inicia desligada após reiniciar. Ganho alto pode distorcer; comece em 6 dB.</p>' +
     '<p class="voice-help">Textos são divididos automaticamente pelo motor. Neste teste, a fala usa uma reserva inicial de áudio e dura até 60 segundos, conforme a memória disponível. Se a geração ficar para trás, o painel registra a espera.</p>' +
     '<div id="jr-voice-feedback" role="status">Selecione a aba para consultar o sintetizador.</div>' +
     '<div class="voice-indicators"><span id="jr-voice-engine">Motor: aguardando</span><span id="jr-voice-busy">Estado: aguardando</span><span id="jr-voice-latency">Início da fala: —</span><span id="jr-voice-rtf">RTF: —</span><span id="jr-voice-waits">Esperas de áudio: —</span><span id="jr-voice-psram">PSRAM livre: —</span></div>';

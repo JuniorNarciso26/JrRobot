@@ -23,3 +23,7 @@ typedef struct {
 esp_err_t jr_voice_start(jr_voice_wake_cb_t wake_cb);
 void jr_voice_stop(void);
 void jr_voice_get_status(jr_voice_status_t *out);
+
+/* Serializes manual TTS with recognition without changing the user mode. */
+esp_err_t jr_voice_suspend_for_tts(uint32_t timeout_ms);
+void jr_voice_resume_after_tts(void);

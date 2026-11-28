@@ -121,6 +121,8 @@ int main(void) {
                 'esp_heap_caps.h':'#include <stddef.h>\n#define MALLOC_CAP_SPIRAM 1\n#define MALLOC_CAP_8BIT 2\n#define MALLOC_CAP_INTERNAL 4\nvoid *heap_caps_malloc(size_t,int);\nsize_t heap_caps_get_free_size(int);\nsize_t heap_caps_get_largest_free_block(int);',
                 'esp_timer.h':'#include <stdint.h>\nint64_t esp_timer_get_time(void);',
                 'esp_log.h':'#define ESP_LOGI(...) ((void)0)\n',
+                'freertos/FreeRTOS.h':'#include <stddef.h>\ntypedef unsigned UBaseType_t;',
+                'freertos/task.h':'#include "FreeRTOS.h"\nUBaseType_t uxTaskPriorityGet(void*);\nvoid vTaskPrioritySet(void*,UBaseType_t);',
             }
             for name,content in headers.items():
                 path=folder/name;path.parent.mkdir(exist_ok=True);path.write_text('#pragma once\n'+content)
@@ -132,6 +134,9 @@ int main(void) {
 #include "jr_stt.h"
 #include "stt_engine.h"
 static int reads, calls, text_events,fail_at,cancel_at;
+static unsigned priority=5;
+unsigned uxTaskPriorityGet(void *task){(void)task;return priority;}
+void vTaskPrioritySet(void *task,unsigned p){(void)task;priority=p;}
 static bool cancel, cancel_in_model, face_fail;
 static int face_calls, command_count, unmatched, action_errors;
 static const char *transcript="habe";
@@ -163,6 +168,9 @@ int i2s_channel_read(i2s_chan_handle_t rx,void *out,size_t n,size_t *bytes,int t
 }
 int stt_engine_run(const int16_t *pcm,int n,stt_result_t *r){
  ++calls;assert(n==80000 && reads==321);
+#if JRBOT_WITH_VOICE_UNIFIED
+ assert(priority==1);
+#endif
  for(int i=0;i<n;++i)assert(pcm[i]==(i%4-2)*1234);
  memset(r,0,sizeof(*r));strcpy(r->text,transcript);r->frames=501;if(cancel_in_model)cancel=true;return 0;
 }
@@ -174,7 +182,7 @@ int main(void){
 #endif
  assert(calls==0);jr_stt_transcribe(&cancel);
 #if JRBOT_WITH_VOICE_UNIFIED
- assert(engine_opens==1 && engine_closes==1);
+ assert(engine_opens==1 && engine_closes==1 && priority==5);
 #endif
 assert(calls==1 && text_events==1 && face_calls==1 && command_count==1 && !strcmp(expression,"happy"));
  jr_stt_transcribe(&cancel);assert(calls==1);

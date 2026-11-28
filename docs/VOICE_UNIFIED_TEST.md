@@ -120,3 +120,45 @@ da captura. A saudação foi retirada a pedido do usuário. O pool agora pode
 usar PSRAM nessa situação, mantendo TTS no firmware. Os testes C reproduzem
 os valores desse log, confirmam a escolha da PSRAM e asseguram que o ciclo
 não chama a saudação. A correção ainda precisa ser validada na placa.
+
+## Ajuste de desempenho e fala manual — após o log 71
+
+O log 71 confirmou `happy` e duas mudanças de rosto, mas as sete inferências
+levaram 13,75–14,23 s, sempre com a arena na PSRAM. Com a captura de 5 s, o
+ciclo passava de 19 s. A memória não esgotou; o maior bloco interno ficou em
+31744 bytes. O uso de PSRAM resolveu capacidade, mas não atendeu à latência.
+
+A integração agora gera uma cópia adaptada do driver MMRT fixado, mantendo o
+clone original intacto e os kernels assembly sem alteração:
+
+- Staging por núcleo: **30 KiB + 30 KiB**, tiles: **8 KiB**, alocados separadamente.
+  Cada bloco cabe nos 31 KiB observados; a alocação real depende do heap no momento.
+- `JR_STT_BUFFER bytes=... memory=internal/psram ok=...` registra cada bloco.
+  A meta do teste é ver os três em `internal`; falhas internas ainda podem usar PSRAM.
+- A preparação verifica todos os grupos de pesos 1x1 do modelo fixado: maior grupo
+  10240 bytes, dentro do novo staging. O agrupamento já é calculado pelo driver
+  a partir do tamanho disponível. Nenhum peso/vocabulário é alterado.
+- Streaming antecipado de pesos desabilitado nessa cópia, pois seu ring assumia
+  buffers de 32 KiB. Já não era usado nas janelas atuais de 5 segundos.
+- Auxiliar CPU0 usa a opção cooperativa do upstream (prioridade 1). O chamador
+  também baixa para 1 só durante inferência e restaura a prioridade ao terminar.
+- `JR_STT_TIME` inclui frontend (`fe_ms`), modelo (`model_ms`) e decodificação.
+
+A fala manual continua iniciando desligada: ative-a no painel e encerre a Live.
+Ao clicar em falar com o autônomo ativo, o trabalho é enfileirado. A tarefa TTS
+pede uma pausa, aguarda até 25 s por uma inferência/captura já iniciada, e só
+sintetiza quando o reconhecimento liberar o microfone e seus modelos/buffers.
+Depois libera a pausa e WakeNet retorna. Não altera o estado escolhido pelo usuário:
+se desligar o autônomo, ele não é religado pela fala. Timeout de pausa falha sem
+iniciar síntese. A Live continua tendo uso exclusivo dos recursos de áudio.
+
+Verifique `JR_VOICE_PAUSED`, `JR_TTS done` e `JR_VOICE_RESUMED`. Compare o mesmo
+comando, distância e janela com os 14 segundos anteriores. Depois teste fala manual
+com autônomo ligado/desligado, desligar o modo durante uma fala, câmera e Live.
+O objetivo é integrar funções com alternância segura, não executar todos os motores
+simultaneamente. A captura continua em 5 s para comparar uma mudança por vez.
+
+Testes em host verificam preparação/limites do modelo, prioridade restaurada,
+captura, aliases, ciclo de WakeNet, handshake/timeout da pausa e TTS real com
+inferência/I2S simulados, incluindo fala manual coordenada e falha de pausa.
+Ainda não há compilação Xtensa nem medida da nova latência no hardware.

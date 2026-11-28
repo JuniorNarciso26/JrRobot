@@ -13,6 +13,8 @@
 #include "stt_engine.h"
 #if JRBOT_WITH_VOICE_UNIFIED
 #include "mmrt_s3.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #endif
 #define RATE 16000
 #define SAMPLES (5 * RATE)
@@ -91,10 +93,13 @@ void jr_stt_transcribe(const volatile bool *cancel) {
         emit(budget);
         return;
     }
+    UBaseType_t priority=uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL,1);
     int rc=stt_engine_open();
     if (!rc) rc=stt_engine_run(pcm,SAMPLES,&result);
     stt_engine_close(); /* returns the SIMD arena before wake/TTS can reload */
     if (rc) mmrt_s3_deinit(); /* also unwind a partially failed engine_open */
+    vTaskPrioritySet(NULL,priority);
 #else
     int rc=stt_engine_run(pcm,SAMPLES,&result);
 #endif
@@ -106,7 +111,7 @@ void jr_stt_transcribe(const volatile bool *cancel) {
         snprintf(line,sizeof(line),"%s: %.440s",offset?"JR_STT_TEXT_CONT":"JR_STT_TEXT",text+offset);
         emit(line);
     }
-    snprintf(line,sizeof(line),"JR_STT_TIME total_ms=%.1f frames=%d",(esp_timer_get_time()-start)/1000.0,result.frames);
+    snprintf(line,sizeof(line),"JR_STT_TIME total_ms=%.1f frames=%d fe_ms=%.1f model_ms=%.1f dec_ms=%.1f",(esp_timer_get_time()-start)/1000.0,result.frames,(double)result.fe_ms,(double)result.model_ms,(double)result.dec_ms);
     emit(line);
     const jr_stt_face_match_t *match=jr_stt_match_face(result.text);
     if (!match) {

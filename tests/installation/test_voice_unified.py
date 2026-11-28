@@ -29,6 +29,23 @@ class UnifiedTest(unittest.TestCase):
             (folder/'flasher_args.json').write_text(json.dumps(meta))
             with self.assertRaises(RuntimeError):guard.check(folder)
 
+    def test_runtime_adapter_model_bounds_and_unmodified_upstream(self):
+        import prepare_voice_unified as prep
+        source=ROOT.parent/'babytalk'
+        if not source.exists():self.skipTest('official clone required')
+        original=(source/'mmrt/mmrt_s3.c').read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            prep.baby.prepare(source,folder)
+            prep.adapt_runtime(source,folder)
+            text=(folder/'mmrt_s3.c').read_text()
+            self.assertIn('#define W_STAGE_BYTES (30 * 1024)',text)
+            self.assertIn('int mmrt_s3_stream_max_T = 0;',text)
+            self.assertEqual(text.count('jr_stage_alloc(W_STAGE_BYTES)'),2)
+            self.assertIn('jr_stage_alloc(2 * TILE * TILE_C)',text)
+            self.assertIn('mmrt_s3_set_buffer_provider(NULL, NULL)',(folder/'stt_engine.c').read_text())
+        self.assertEqual(original,(source/'mmrt/mmrt_s3.c').read_bytes())
+
     @unittest.skipUnless(shutil.which('gcc'),'host compiler required')
     def test_real_simd_pool_is_deferred_exact_size_and_returns_memory(self):
         source=ROOT.parent/'babytalk'
@@ -211,6 +228,13 @@ int main(void){
  assert(reply_and_resume()==ESP_OK);
  assert(!strcmp(trace,"RBDKLACRWAE"));
  assert(wn_data && rx_chan && !camera_reserved);
+ voice_status.running=true;tts_paused=true;
+ assert(jr_voice_suspend_for_tts(10)==ESP_OK && tts_pause_requested);
+ jr_voice_resume_after_tts();assert(!tts_pause_requested);
+ tts_paused=false;
+ assert(jr_voice_suspend_for_tts(20)==ESP_ERR_TIMEOUT && !tts_pause_requested);
+ voice_status.running=false;
+ assert(jr_voice_suspend_for_tts(10)==ESP_OK);jr_voice_resume_after_tts();
 }
 '''
             (folder/'test.c').write_text(harness)
