@@ -182,3 +182,39 @@ Os dois primeiros buffers ficaram internos e o terceiro ainda foi para PSRAM.
 A comparação entre tempos de captura deve considerar que a inferência também
 recebe menos áudio quando a janela diminui. Testes C verificam as durações,
 limites e alteração durante captura, tanto no motor persistente quanto sob demanda.
+
+## Live — comparação com main e correção após o log 74
+
+A comparação da base `ec5ba3ae` com `main` (`cb3c004`) confirmou que
+`jr_webrtc_audio.c` e `sdkconfig.defaults` eram iguais: pilhas peer=25 KiB,
+microfone=8 KiB, reprodução=12 KiB, mesmos codecs e caminho I2S. A integração
+acrescentou consumo estático, configuração de cache e o helper BabyTalk que
+persiste após a inferência. A câmera também retém buffers quando inicializada.
+Isso mudou o orçamento da aplicação, sem demonstrar alteração do algoritmo Live.
+
+No log, `esp_peer_open` terminou e a falha seguinte foi `ESP_ERR_NO_MEM` antes
+de `esp_peer_new_connection`: uma das três criações de tarefa. O erro genérico
+não distinguia qual. Fotos VGA/XGA e TTS manual funcionaram. O mínimo histórico
+interno chegou a 8236 bytes, com heap DMA em 448 bytes, embora houvesse PSRAM livre.
+Esses mínimos não são uma medição exata do ponto da falha.
+
+Na integração, as pilhas do microfone e reprodução passam para PSRAM pela API
+oficial `xTaskCreatePinnedToCoreWithCaps`; sua liberação usa `vTaskDeleteWithCaps`.
+Tamanhos, prioridades, afinidades e a pilha interna de peer/TLS foram preservados.
+A configuração permite pilhas externas e alocação estática; os TCBs permanecem
+internos. Os buffers DMA continuam sob responsabilidade do driver I2S. A mudança
+retira 20 KiB de pilhas da RAM interna em comparação ao caminho anterior.
+Fora do build unificado, o caminho original de criação/liberação é preservado.
+
+`HEAP stage=after_peer_task/after_mic_task/after_audio_tasks` permite acompanhar
+as alocações; falhas distinguem `peer_task`, `mic_task` e `playback_task`.
+Ainda é necessário confirmar se a margem liberada basta para toda a sessão,
+TLS, áudio e vídeo; os testes de host não executam esses drivers e bibliotecas.
+
+Teste na placa: Live com câmera/áudio e autônomo desligado; encerrar; executar
+escuta e rostos; reabrir a Live; encerrar e testar TTS; reabrir e encerrar a Live
+novamente. Enviar log e memória. Critérios: `SESSION_START`, conexão efetiva,
+frames avançando, áudio bidirecional e liberação dos recursos ao encerrar.
+Não se declara a Live corrigida no hardware antes desse teste.
+
+Referência da API: https://docs.espressif.com/projects/esp-idf/en/release-v6.1/esp32s3/api-reference/system/freertos_additions.html

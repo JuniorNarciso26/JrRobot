@@ -26,6 +26,7 @@
 #include "jr_resource_manager.h"
 #include "jr_camera_diag.h"
 #include "jr_webrtc_audio.h"
+#include "jr_live_io_task.h"
 #include "jr_wifi.h"
 
 #define JR_WA_I2S_RATE                  16000
@@ -1014,7 +1015,7 @@ static void mic_send_task(void *arg)
     }
 
     mic_task_handle = NULL;
-    vTaskDelete(NULL);
+    jr_live_io_delete();
 }
 
 static void playback_task(void *arg)
@@ -1102,7 +1103,7 @@ static void playback_task(void *arg)
     }
 
     play_task_handle = NULL;
-    vTaskDelete(NULL);
+    jr_live_io_delete();
 }
 
 static void wait_worker_tasks(void)
@@ -1167,6 +1168,7 @@ static void stop_session_unlocked(void)
 
 static esp_err_t start_session_unlocked(void)
 {
+    const char *failed_stage="i2s_setup";
     stop_session_unlocked();
     flush_signal_queue();
     flush_audio_queue();
@@ -1225,12 +1227,14 @@ static esp_err_t start_session_unlocked(void)
     };
 
     log_heap_state("before_cert");
+    failed_stage="certificate";
     int cert_ret = esp_peer_pre_generate_cert();
     if (cert_ret != ESP_PEER_ERR_NONE) {
         ESP_LOGW(TAG, "DTLS certificate pre-generation ret=%d", cert_ret);
     }
     log_heap_state("before_peer_open");
 
+    failed_stage="peer_open";
     int ret = esp_peer_open(&cfg, esp_peer_get_default_impl(), &peer);
     log_heap_state("after_peer_open");
     if (ret != ESP_PEER_ERR_NONE || !peer) {
@@ -1246,22 +1250,29 @@ static esp_err_t start_session_unlocked(void)
     status_state.sessions++;
     portEXIT_CRITICAL(&state_lock);
 
+    failed_stage="peer_task";
     if (xTaskCreatePinnedToCore(peer_loop_task, "jr_wa_peer", JR_WA_PEER_TASK_STACK,
                                 NULL, JR_WA_PEER_TASK_PRIORITY, &peer_task_handle, 1) != pdPASS) {
         err = ESP_ERR_NO_MEM;
         goto fail;
     }
-    if (xTaskCreatePinnedToCore(mic_send_task, "jr_wa_mic", JR_WA_MIC_TASK_STACK,
-                                NULL, JR_WA_TASK_PRIORITY, &mic_task_handle, 0) != pdPASS) {
+    log_heap_state("after_peer_task");
+    failed_stage="mic_task";
+    if (jr_live_io_create(mic_send_task, "jr_wa_mic", JR_WA_MIC_TASK_STACK,
+                         JR_WA_TASK_PRIORITY, &mic_task_handle, 0) != pdPASS) {
         err = ESP_ERR_NO_MEM;
         goto fail;
     }
-    if (xTaskCreatePinnedToCore(playback_task, "jr_wa_play", JR_WA_PLAY_TASK_STACK,
-                                NULL, JR_WA_TASK_PRIORITY, &play_task_handle, 0) != pdPASS) {
+    log_heap_state("after_mic_task");
+    failed_stage="playback_task";
+    if (jr_live_io_create(playback_task, "jr_wa_play", JR_WA_PLAY_TASK_STACK,
+                         JR_WA_TASK_PRIORITY, &play_task_handle, 0) != pdPASS) {
         err = ESP_ERR_NO_MEM;
         goto fail;
     }
 
+    log_heap_state("after_audio_tasks");
+    failed_stage="peer_connection";
     ret = esp_peer_new_connection(peer);
     if (ret != ESP_PEER_ERR_NONE) {
         ESP_LOGE(TAG, "esp_peer_new_connection failed ret=%d", ret);
@@ -1296,8 +1307,8 @@ static esp_err_t start_session_unlocked(void)
     return ESP_OK;
 
 fail:
-    ESP_LOGE(TAG, "JR_MODE live_start result=error stage=session_setup error=%s",
-             esp_err_to_name(err));
+    ESP_LOGE(TAG, "JR_MODE live_start result=error stage=%s error=%s",
+             failed_stage,esp_err_to_name(err));
     stop_session_unlocked();
     return err;
 }

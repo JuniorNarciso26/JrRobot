@@ -57,6 +57,9 @@ def prepare(source=None):
     # A 32 KiB data cache returns 32 KiB of SRAM to the application. Measure
     # the latency tradeoff on hardware; keep 64-byte cache lines for SIMD weights.
     text=config.read_text().replace('CONFIG_ESP32S3_DATA_CACHE_64KB=y','# CONFIG_ESP32S3_DATA_CACHE_64KB is not set').replace('# CONFIG_ESP32S3_DATA_CACHE_32KB is not set','CONFIG_ESP32S3_DATA_CACHE_32KB=y')
+    for key in ('CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM','CONFIG_FREERTOS_SUPPORT_STATIC_ALLOCATION'):
+        lines=[line for line in text.splitlines() if not line.startswith(key+'=') and line!=f'# {key} is not set']
+        text='\n'.join(lines)+f'\n{key}=y\n'
     config.write_text(text,encoding='utf-8')
     print('[OK] Unified voice: vTTS S+M, WakeNet, BabyTalk; dynamic SRAM and 16 MiB layout.')
 if __name__=='__main__':
