@@ -9,6 +9,10 @@
 > memória do transporte; sua otimização foi adiada. A `main` continua na V2.1.
 > [Funcionalidades, validação e pendências](docs/VOICE_UNIFIED_TEST.md).
 
+> **Conexão direta integrada no develop:** conecte o celular à rede própria
+> `JrBot-XXXXXX`, sem roteador. Ative na aba Wi-Fi ou na configuração inicial.
+> [Instruções e limites](docs/04-firmware-development/WIFI_DIRECT_TEST.md).
+
 <div align="center">
 
 <img src="docs/assets/readme/jrbot-logo.svg" alt="JrBot logo" width="360">

@@ -60,7 +60,10 @@ código exato do erro exibido no navegador para concluir a causa.
 
 O responsável pelo projeto aprovou encerrar esta primeira etapa da V2.2 e
 promover a integração para develop. A main V2.1 não foi alterada; o branch
-paralelo de Wi-Fi Direct não é incorporado nesta promoção.
+paralelo de Wi-Fi Direct não foi incorporado naquela promoção. Posteriormente,
+em 29/11/2026, `test/wifi-direct` foi integrado ao develop por solicitação do
+responsável, preservando a V2.2 e pausando a investigação de memória da Live.
+Veja [conexão direta](04-firmware-development/WIFI_DIRECT_TEST.md).
 
 ### Funcionalidades desta versão
 

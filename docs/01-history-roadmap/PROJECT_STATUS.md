@@ -1,6 +1,21 @@
 # JrBot Project Status
 
-**Last updated: November 26, 2026**
+**Last updated: November 29, 2026**
+
+## Develop — JrBot_V2.2 with direct connection
+
+Merged `test/wifi-direct` (`b278ef2`) into `develop`, preserving the unified
+WakeNet, BabyTalk and vTTS build/model partitions and the JrBot_V2.2 label.
+The phone can connect to the robot SoftAP `JrBot-XXXXXX` with its selected WPA2
+password and open `https://192.168.4.1`, without a router. Enable/disable it in
+the Wi-Fi tab or initial setup; saved router networks remain available.
+
+Host tests cover boot with BabyTalk enabled/disabled, direct connection, setup
+requests/password UI, mDNS STA/AP, profiles/recovery, installer, TTS and video
+transport. Full ESP-IDF build and the merged firmware hardware test remain
+pending on the owner PC/robot. The Live internal-memory failure from log 88
+remains unresolved; its investigation is paused at the owner request. Main is
+unchanged. [Instructions](../04-firmware-development/WIFI_DIRECT_TEST.md).
 
 ## Current release — JrBot_V2.1 (`main`)
 
@@ -21,7 +36,7 @@ The release preserves the tested runtime code; this promotion updates documentat
   letters “Jay Ar Bot”. The owner confirmed the result. The cached wake greeting,
   beep, Love expression and recognition resume path are retained.
 - Display/version label is JrBot_V2.1. Git and build stamp remain available for
-  precise identification. Main/develop use ESP-IDF 6.1.1 and the shared vTTS profile.
+  precise identification. Main uses ESP-IDF 6.1.1 and vTTS; develop now uses the unified V2.2 profile.
 - The installer retains dynamic branch selection/update/flash and now backs up
   local edits automatically, handles single-branch Git clones, validates SDK/Python
   metadata and checks optimized TTS implementations before flashing.
