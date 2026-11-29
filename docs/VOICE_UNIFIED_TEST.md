@@ -4,7 +4,37 @@ Branch `test/voice-unified`; firmware `JrBot_V2.2_VOICE_UNIFIED`.
 Criada a partir de `main` V2.1 (`cb3c004`) e incorporando o teste BabyTalk/painel
 aprovado (`4c065844`). As branches aprovadas permanecem preservadas.
 
-## Live — comparação com main e revisão de fluxo (29/11)
+## Correção após o log 85 — recuperar o fluxo anterior
+
+O teste físico de `9cfdbb24` reprovou o pacing/retry experimental: o intervalo
+chegou a 250 ms nos dois perfis. QVGA terminou com 39 quadros aceitos em 21960 ms
+(~1,78 FPS), 46 erros de envio e 656 tentativas. VGA terminou com 27 quadros em
+17727 ms (~1,52 FPS), 42 erros e 721 tentativas. O limite de 250 ms já restringia
+as tentativas de captura a ~4/s; falhas de envio reduziram ainda mais as imagens
+completas. Menos mensagens de descarte não significou mais fluidez.
+
+- Remove a espera/repetição e o pacing adaptativo, recuperando o envio e os
+  intervalos de captura da versão `61190288`. A recuperação por sequência zero
+  continua descartando qualquer JPEG incompleto; parar no meio de um envio não
+  conta esse quadro como concluído.
+- Mantém os buffers BabyTalk de 20 KiB, a confirmação de parada, as correções de
+  sinalização e os registros de memória. Nenhuma funcionalidade é removida.
+- `VIDEO_FLOW policy=baseline` e `VIDEO_FLOW_END policy=baseline` informam quadros,
+  erros, `full_drops` (fila cheia), `no_memory` (falta de memória do transporte)
+  e FPS aceito. Não incluem espera artificial nem crescimento de intervalo.
+- O log 85 registrou 10 erros `no_memory` (1 VGA, 9 QVGA). Durante a Live havia
+  cerca de 26 KB livres internamente; isso não garante sucesso de
+  toda alocação do transporte. O JSON tem amostras antes/depois da Live, não
+  durante ela. Não é possível atribuir o pico a um componente só com essas amostras.
+- Validação imediata: reiniciar, autônomo/TTS desligados, uma aba de Live,
+  QVGA 320x240 por 30 s, encerrar e exportar log/JSON. Primeiro confirmar retorno
+  ao comportamento anterior; depois investigar memória/DMA e vazão separadamente.
+
+Os testes host confirmam envio sem espera quando a fila enche, recuperação do
+remontador JS no JPEG seguinte e interrupção durante um quadro, além da proteção
+de sinalização. A recuperação física de FPS ainda precisa ser confirmada no ESP32.
+
+## Histórico — revisão de fluxo 9cfdbb24 (rejeitada no log 85)
 
 O log 84 confirmou main V2.1 `cb3c0048` com a mesma saturação de transporte.
 No trecho QVGA entre contadores de quadros: main ~6,4 FPS, V2.2 `61190288`

@@ -24,9 +24,8 @@ static int video_dc_stream_id;
 typedef unsigned TickType_t;
 static int64_t clock_us;
 static int transient_failures;static bool stop_on_wait;
-static int64_t esp_timer_get_time(void){return clock_us;}
 #define pdMS_TO_TICKS(ms) (ms)
-static void vTaskDelay(unsigned ticks) { assert(ticks==1 || ticks==10); clock_us+=(int64_t)ticks*1000;if(stop_on_wait)session_running=false; }
+static void vTaskDelay(unsigned ticks) { assert(ticks==1); clock_us+=(int64_t)ticks*1000;if(stop_on_wait)session_running=false; }
 static int esp_peer_send_data(intptr_t handle,esp_peer_data_frame_t *frame) {
     assert(handle==1 && frame->size>5 && frame->size<=2053);
     assert(frame->type==ESP_PEER_DATA_CHANNEL_DATA && frame->stream_id==0);
@@ -44,30 +43,28 @@ int main(void) {
     static uint8_t jpeg[262145],packet[JR_WA_VIDEO_DC_CHUNK_SIZE+5];
     for(size_t i=0;i<sizeof(jpeg);i++)jpeg[i]=(uint8_t)((i*17)%251);
     const size_t sizes[]={1,2047,2048,2049,10000,65536,262144};
-    uint32_t retries=0;
-    transient_failures=3; /* Retry the middle chunk without duplicate accepted packets. */
     for(unsigned i=0;i<sizeof(sizes)/sizeof(sizes[0]);i++)
-        assert(send_jpeg_data_channel(jpeg,sizes[i],packet,&retries)==ESP_PEER_ERR_NONE);
-    assert(retries==3);
-    unsigned clear=0;
-    assert(video_frame_interval(66,66,true,&clear)==86);
-    int interval=86;
-    for(int i=0;i<20;i++)interval=video_frame_interval(interval,66,false,&clear);
-    assert(interval==66);
-    assert(video_frame_interval(245,66,true,&clear)==250);
-    assert(send_jpeg_data_channel(jpeg,262145,packet,NULL)==ESP_PEER_ERR_INVALID_ARG);
+        assert(send_jpeg_data_channel(jpeg,sizes[i],packet)==ESP_PEER_ERR_NONE);
+    // A partially accepted JPEG must be abandoned without retrying its chunk.
+    transient_failures=1;
+    assert(send_jpeg_data_channel(jpeg,10000,packet)==ESP_PEER_ERR_WOULD_BLOCK);
+    assert(transient_failures==0);
+    // The next JPEG starts at sequence zero; the browser must recover exactly.
+    assert(send_jpeg_data_channel(jpeg,2049,packet)==ESP_PEER_ERR_NONE);
+    assert(send_jpeg_data_channel(jpeg,262145,packet)==ESP_PEER_ERR_INVALID_ARG);
     force_failure=true;int64_t before=clock_us;
-    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WOULD_BLOCK);
-    assert(clock_us-before==JR_WA_VIDEO_DC_WAIT_MS*1000);
+    assert(send_jpeg_data_channel(jpeg,10000,packet)==ESP_PEER_ERR_WOULD_BLOCK);
+    assert(clock_us==before); // No waiting/retry policy at saturation.
+    force_failure=false;
     stop_on_wait=true;
-    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WRONG_STATE);
+    assert(send_jpeg_data_channel(jpeg,10000,packet)==ESP_PEER_ERR_WRONG_STATE);
     stop_on_wait=false;
     force_failure=false;
     session_running=false;
-    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WRONG_STATE);
+    assert(send_jpeg_data_channel(jpeg,10000,packet)==ESP_PEER_ERR_WRONG_STATE);
     session_running=true;
     peer=0;
-    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WRONG_STATE);
+    assert(send_jpeg_data_channel(jpeg,10000,packet)==ESP_PEER_ERR_WRONG_STATE);
     return 0;
 }
 '''
@@ -91,7 +88,7 @@ eval(input.receiver);
     const expected=Uint8Array.from({length:input.sizes[i]},(_,index)=>(index*17)%251);
     assert.deepEqual(new Uint8Array(await frames[i].arrayBuffer()),expected);
   }
-  console.log('C sender -> browser receiver: 7 complete frames, including 128 packets / 262144 bytes');
+  console.log('C sender -> browser receiver: 8 complete frames with recovery, including 128 packets / 262144 bytes');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 '''
 
@@ -99,7 +96,7 @@ eval(input.receiver);
 class PacketTests(unittest.TestCase):
     def test_c_sender_and_browser_receiver(self):
         source = (ROOT / "firmware/module_audio/jr_webrtc_audio.c").read_text()
-        definitions = "\n".join(re.findall(r"^#define JR_WA_VIDEO_DC_(?:CHUNK_SIZE|HEADER_SIZE|END|SEQ_MASK|WAIT_MS|RETRY_MS)\s+[^\n]+", source, re.M))
+        definitions = "\n".join(re.findall(r"^#define JR_WA_VIDEO_DC_(?:CHUNK_SIZE|HEADER_SIZE|END|SEQ_MASK)\s+[^\n]+", source, re.M))
         start = source.index("static int send_jpeg_data_channel(")
         end = source.index("\nstatic void video_send_task(", start)
         receiver_header = (ROOT / "firmware/module_portal/jr_portal_v16.h").read_text()
@@ -126,7 +123,7 @@ class PacketTests(unittest.TestCase):
             position += length
         subprocess.run(["node", "-e", NODE], input=json.dumps({
             "receiver": receiver, "packets": packets,
-            "sizes": [1, 2047, 2048, 2049, 10000, 65536, 262144],
+            "sizes": [1, 2047, 2048, 2049, 10000, 65536, 262144, 2049],
         }), text=True, check=True)
 
 
