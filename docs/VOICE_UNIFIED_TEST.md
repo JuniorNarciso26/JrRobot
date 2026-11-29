@@ -26,9 +26,35 @@ o código do PC e abre o painel; não compila nem grava o ESP32.
 
 Essa correção não modifica o firmware nem o HTTPS. O erro `-0x7280` do log 87
 ocorre antes das rotas HTTP e significa encerramento durante o handshake. O
-log sozinho não identifica o cliente/motivo. Nenhuma alteração de TLS ou de
-certificado foi feita para encobrir esse erro; a investigação depende de saber
-se a página do robô não abre ou se os avisos acompanham um acesso bem-sucedido.
+log sozinho não identifica o cliente/motivo. Fontes iguais no Git não garantem
+certificado ou sdkconfig locais iguais: esses arquivos são gerados no PC.
+
+### Diagnóstico da falha em jrbot.local
+
+O preparador atual reutiliza o cabeçalho HTTPS por marcadores de texto; não
+valida vencimento, SAN ou correspondência entre chave e certificado. É uma
+lacuna da validação, sem comprovar defeito no certificado instalado. Não houve
+troca automática de certificado nem alteração de TLS para investigar o log 87.
+
+No PowerShell, execute `.\INSTALAR.bat https 192.168.15.57` e escolha develop.
+Substitua o IP caso a placa informe outro em `JR_STATUS`. O instalador atualiza
+o código e usa o Python ESP-IDF já instalado; não prepara modelos, não compila,
+não grava e não usa a porta Serial. O modo também aceita `https` sem IP.
+
+O relatório `JrBot-https-diagnostico.json`, na raiz do projeto e ignorado pelo
+Git, compara o certificado local com o realmente servido pelo robô. Inclui
+resolução mDNS, fases TCP/TLS/HTTP, TLS padrão e TLS 1.2, datas UTC, SAN,
+correspondência com a chave local e impressão SHA-256. O IP direto mantém SNI e
+Host `jrbot.local`, evitando confundir falha de mDNS com nome de certificado.
+Somente GET `/status` é enviado; nenhuma configuração do robô é alterada.
+
+A sonda desativa a validação de confiança apenas na própria conexão para
+inspecionar certificados rejeitados; não modifica a confiança do Windows ou do
+navegador. TLS e HTTP funcionando na sonda não comprovam confiança no navegador.
+Um certificado diferente do local pode indicar outra gravação, outra placa ou
+material local alterado; datas dependem do relógio do PC. O JSON não contém a
+chave privada, PEM ou a resposta completa de status. Envie esse relatório e o
+código exato do erro exibido no navegador para concluir a causa.
 
 ## Encerramento da etapa de voz e promoção
 

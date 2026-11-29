@@ -37,3 +37,6 @@ tests/hardware/results.json
 
 /firmware/b-voice-unified/
 /firmware/sdkconfig.voice-unified*
+
+# Read-only local HTTPS certificate/network report
+/JrBot-https-diagnostico.json

@@ -512,6 +512,7 @@ if /i "%ACTION%"=="build" goto prepare
 if /i "%ACTION%"=="flash" goto select_then_prepare
 if /i "%ACTION%"=="all" goto select_then_prepare
 if /i "%ACTION%"=="menuconfig" goto menuconfig
+if /i "%ACTION%"=="https" goto https_diagnostics
 
 echo ERRO: opcao invalida: %ACTION%
 goto help
@@ -900,6 +901,16 @@ popd
 if not "%RC%"=="0" goto failure
 goto success
 
+:https_diagnostics
+rem Read-only network/certificate report; no prepare, build, flash or monitor.
+if defined JR_FLASH_PORT (
+    python tools\https_diagnostics.py --ip "%JR_FLASH_PORT%"
+) else (
+    python tools\https_diagnostics.py
+)
+if errorlevel 1 goto failure
+exit /b 0
+
 :panel
 call "%~dp0PAINEL.bat"
 exit /b %errorlevel%
@@ -937,6 +948,7 @@ echo   INSTALAR.bat              escolhe versao, atualiza, compila, grava e abre
 echo   INSTALAR.bat build        escolhe versao, atualiza e compila
 echo   INSTALAR.bat flash        escolhe versao, atualiza, compila e grava
 echo   INSTALAR.bat panel        escolhe versao, atualiza e abre painel
+echo   INSTALAR.bat https [IP]   atualiza e diagnostica HTTPS, sem gravar
 echo   INSTALAR.bat menuconfig   escolhe versao, atualiza e abre menuconfig
 echo.
 echo O menu consulta todas as branches remotas ativas no GitHub.
