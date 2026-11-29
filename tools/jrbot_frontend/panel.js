@@ -1,5 +1,5 @@
 'use strict';
-const FIRMWARE_PREFIXES=['JrBot_V1.','JrBot_V1S_','JRBotV2_'];
+const FIRMWARE_PREFIXES=['JrBot_V1.','JrBot_V1S_','JRBotV2_','JrBot_V2.'];
 const faces=[['Neutro','neutro'],['Feliz','feliz'],['Triste','triste'],['Animado','animado'],['Bravo','bravo'],['Surpreso','surpreso'],['Pensando','pensando'],['Cetico','cetico'],['Sono','sono'],['Confuso','confuso'],['Piscando','piscando'],['Amor','amor'],['Brincalhao','brincalhao'],['Preocupado','preocupado'],['Cool','cool'],['Bateria','bateria']];
 const el=id=>document.getElementById(id), val=id=>el(id).value.trim();
 const logEl=el('log');

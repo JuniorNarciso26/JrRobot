@@ -6,6 +6,30 @@ Os logs históricos usam o nome anterior `JrBot_V2.2_VOICE_UNIFIED`.
 Criada a partir de `main` V2.1 (`cb3c004`) e incorporando o teste BabyTalk/painel
 aprovado (`4c065844`). As branches aprovadas permanecem preservadas.
 
+## Conferência da promoção e compatibilidade do painel
+
+A comparação de `6617472a` (teste anterior) com `9a17facb` (develop promovida)
+confirmou fontes idênticas para HTTPS, Live, câmera, WakeNet, BabyTalk, TTS,
+partições, dependências e preparadores de modelos/certificado. O instalador de
+`develop` seleciona o mesmo `b-voice-unified`, sdkconfig e as três opções CMake.
+As mudanças da promoção foram identificação da versão, seleção desse perfil
+para develop, documentação e teste de instalação.
+
+Havia uma pendência anterior no painel do PC: `currentFirmware()` não aceitava
+nomes que começam com `JrBot_V2.`. Isso afetava tanto o nome curto V2.2 quanto
+V2.1 e o antigo V2.2_VOICE_UNIFIED. A lista foi corrigida, mantendo a exigência
+JRBOT-HW-04 e a rejeição de nomes desconhecidos. O teste Node usa a função real.
+
+Para carregar a correção do painel: encerre o painel anterior, execute
+`.\INSTALAR.bat panel`, selecione develop e reconecte Serial. Essa ação atualiza
+o código do PC e abre o painel; não compila nem grava o ESP32.
+
+Essa correção não modifica o firmware nem o HTTPS. O erro `-0x7280` do log 87
+ocorre antes das rotas HTTP e significa encerramento durante o handshake. O
+log sozinho não identifica o cliente/motivo. Nenhuma alteração de TLS ou de
+certificado foi feita para encobrir esse erro; a investigação depende de saber
+se a página do robô não abre ou se os avisos acompanham um acesso bem-sucedido.
+
 ## Encerramento da etapa de voz e promoção
 
 O responsável pelo projeto aprovou encerrar esta primeira etapa da V2.2 e
