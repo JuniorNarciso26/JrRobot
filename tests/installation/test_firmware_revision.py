@@ -46,10 +46,16 @@ class FirmwareRevisionTests(unittest.TestCase):
         self.assertNotIn("CONFIRM_TTS_FLASH", installer)
         self.assertIn("[GRAVADO] ESP-IDF confirmou", installer)
 
-    def test_main_and_develop_use_same_vtts_https_idf6_profile(self):
+    def test_main_keeps_vtts_and_develop_uses_complete_unified_profile(self):
         installer = (ROOT / "INSTALAR.bat").read_text()
         self.assertIn('if /i "%CURRENT_BRANCH%"=="main" set "JRBOT_VTTS_BRANCH=1"', installer)
-        self.assertIn('if /i "%CURRENT_BRANCH%"=="develop" set "JRBOT_VTTS_BRANCH=1"', installer)
+        self.assertIn('if /i "%CURRENT_BRANCH%"=="develop" set "JRBOT_VOICE_UNIFIED=1"', installer)
+        self.assertNotIn('if /i "%CURRENT_BRANCH%"=="develop" set "JRBOT_VTTS_BRANCH=1"', installer)
+        self.assertIn('set "BUILD_DIR=b-voice-unified"', installer)
+        self.assertIn('set "SDKCONFIG_FILE=sdkconfig.voice-unified"', installer)
+        self.assertIn('-D JRBOT_ENABLE_VTTS=ON -D JRBOT_ENABLE_BABYTALK=ON -D JRBOT_VOICE_UNIFIED=ON', installer)
+        self.assertIn('python tools\\prepare_voice_unified.py', installer)
+        self.assertIn('python "..\\tools\\check_voice_unified.py"', installer)
         self.assertIn('set "SDKCONFIG_FILE=sdkconfig.develop_vtts"', installer)
         self.assertIn('set "JRBOT_TTS_CMAKE_ARGS=-D JRBOT_ENABLE_VTTS=ON"', installer)
         self.assertIn('set "BUILD_DIR=b-main-vtts"', installer)

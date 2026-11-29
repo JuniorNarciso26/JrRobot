@@ -1,8 +1,53 @@
 # V2.2 — integração WakeNet, vTTS e BabyTalk
 
-Branch `test/voice-unified`; firmware `JrBot_V2.2_VOICE_UNIFIED`.
+Versão promovida para **`develop`**, firmware **`JrBot_V2.2`** (29/11/2026).
+A branch `test/voice-unified` permanece como referência do teste `6617472a`.
+Os logs históricos usam o nome anterior `JrBot_V2.2_VOICE_UNIFIED`.
 Criada a partir de `main` V2.1 (`cb3c004`) e incorporando o teste BabyTalk/painel
 aprovado (`4c065844`). As branches aprovadas permanecem preservadas.
+
+## Encerramento da etapa de voz e promoção
+
+O responsável pelo projeto aprovou encerrar esta primeira etapa da V2.2 e
+promover a integração para develop. A main V2.1 não foi alterada; o branch
+paralelo de Wi-Fi Direct não é incorporado nesta promoção.
+
+### Funcionalidades desta versão
+
+- WakeNet “Olá ESP”, bip de confirmação e expressão Love no OLED.
+- Captura em inglês com BabyTalk, texto no log do painel e aliases happy/sad.
+- Janela de captura configurável no painel de 1 a 5 s, em passos de 0,5 s;
+  a configuração vale até reiniciar. A precisão continua limitada pelo modelo.
+- TTS pt-BR com modelos S/M e reprodução progressiva; pausa/retomada da escuta
+  para fala manual. A saudação automática permanece removida.
+- Alternância de motores, liberação da câmera para a fase de voz, buffers
+  de staging de 20+20+8 KiB e confirmação de encerramento da tarefa de escuta.
+- Diagnósticos de memória, versão/commit e envio da Live preservados.
+
+### Evidência e limitações preservadas
+
+O log 83 confirmou duas inferências de 5 s em ~1,07 s com os três buffers em
+RAM interna e retorno ao WakeNet. O TTS completou 17,64 s de áudio. O log 86
+confirmou a retirada do pacing que regrediu: QVGA ficou em ~8,5 FPS no envio,
+VGA em ~2,4 FPS. Persistiram 170 descartes por fila e 32 erros de memória do
+transporte. FPS de envio não prova renderização; esses testes são trechos,
+não uma garantia de desempenho em qualquer rede. O JSON posterior à Live
+registrou ~95 KB internos livres e ~7,7 MB de PSRAM livre.
+
+A otimização do comunicador/Live V1 foi **adiada** para priorizar a evolução
+V2 de voz. Esta promoção não declara a Live corrigida, nem melhora a precisão
+do reconhecimento. Nenhuma alteração adicional de fluxo, qualidade ou memória
+foi incluída ao promover o código.
+
+### Instalação em develop
+
+Execute `INSTALAR.bat` (PowerShell: `.\INSTALAR.bat`), escolha **develop** e a
+porta. O caminho unificado usa ESP-IDF 6.1, prepara os dois motores e grava
+aplicação + WakeNet + BabyTalk, com os verificadores de tamanho/hash e SIMD.
+Depois confirme `version=JrBot_V2.2` e o commit no painel/Serial. Compilação
+completa e gravação são executadas no computador com ESP-IDF e a placa.
+
+As seções abaixo preservam a investigação e os testes que levaram a esta versão.
 
 ## Correção após o log 85 — recuperar o fluxo anterior
 
@@ -103,7 +148,7 @@ Xtensa e o ganho físico dependem do instalador e do teste na placa.
 ## Instalar e validar
 
 1. Feche painel/monitor que use a porta COM. Execute `INSTALAR.bat`
-   (PowerShell: `.\INSTALAR.bat`), escolha **test/voice-unified** e a porta.
+   (PowerShell: `.\INSTALAR.bat`), escolha **develop** e a porta.
 2. O instalador prepara as mesmas fontes/modelos fixados de vTTS e BabyTalk,
    configura um build próprio, compila, confere os tamanhos reais e grava
    aplicação + WakeNet + BabyTalk. Não há cópia manual de modelos.
@@ -111,9 +156,9 @@ Xtensa e o ganho físico dependem do instalador e do teste na placa.
    desligado, teste a fala manual já aprovada, inclusive os modelos Lite e Quality.
 4. Ative o modo autônomo. Fale **“Olá ESP”** e aguarde o **bip**.
    A saudação falada automática foi removida; a reação Love por 3 s é preservada.
-   A síntese TTS permanece disponível no painel com o autônomo desligado.
+   A síntese TTS manual coordena pausa e retomada da escuta.
 5. Depois de **JR_STT_LISTENING: FALE AGORA**, fale em inglês. A janela continua
-   fixa de 5 segundos. Procure `JR_STT_TEXT`, `JR_STT_COMMAND` e o retorno ao WakeNet.
+   ajustável de 1 a 5 segundos no painel (5 s por padrão). Procure `JR_STT_TEXT`, `JR_STT_COMMAND` e o retorno ao WakeNet.
 6. Repita algumas vezes. Os aliases happy/sad do teste aprovado continuam ativos.
    Teste desligar e religar o autônomo. Com a voz aguardando o despertar ou com
    o autônomo desligado, teste câmera, OLED, Wi-Fi/painel e Live separadamente.

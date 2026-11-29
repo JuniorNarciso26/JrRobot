@@ -1,10 +1,13 @@
-> **Integração V2.2 — `test/voice-unified`:** WakeNet + TTS pt-BR (S/M) + BabyTalk
-> na mesma aplicação, com OLED, Wi-Fi, câmera e painel mantidos no código.
-> Despertar com bip, sem saudação automática; buffers menores para SRAM e
-> fala manual com pausa/retomada da escuta. [Ajustes e comparação de desempenho](docs/VOICE_UNIFIED_TEST.md).
-> Os motores alternam recursos de memória. Execute `INSTALAR.bat`, escolha esta
-> branch e a porta. [Instalação e validação](docs/VOICE_UNIFIED_TEST.md).
-> Firmware experimental `JrBot_V2.2_VOICE_UNIFIED`; integração ainda exige teste físico.
+> **V2.2 promovida para `develop`:** WakeNet “Olá ESP” + transcrição local em
+> inglês com BabyTalk + TTS pt-BR S/M, com aliases de rosto happy/sad.
+> Despertar com bip, sem saudação automática; captura ajustável de 1 a 5 s no
+> painel. Fala manual pausa e retoma a escuta. Motores alternam memória/I2S.
+> Execute `INSTALAR.bat`, escolha **develop** e a porta: o instalador prepara
+> aplicação, WakeNet e modelo BabyTalk. Firmware **`JrBot_V2.2`**.
+> A etapa de integração de voz foi encerrada por decisão do responsável pelo
+> projeto. A Live V1 permanece com desempenho limitado, descartes e falhas de
+> memória do transporte; sua otimização foi adiada. A `main` continua na V2.1.
+> [Funcionalidades, validação e pendências](docs/VOICE_UNIFIED_TEST.md).
 
 <div align="center">
 
