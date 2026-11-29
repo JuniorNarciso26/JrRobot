@@ -21,11 +21,16 @@ typedef struct { int type,stream_id;uint8_t *data;int size; } esp_peer_data_fram
 static intptr_t peer=1;
 static bool session_running=true,video_dc_open=true,force_failure;
 static int video_dc_stream_id;
+typedef unsigned TickType_t;
+static int64_t clock_us;
+static int transient_failures;static bool stop_on_wait;
+static int64_t esp_timer_get_time(void){return clock_us;}
 #define pdMS_TO_TICKS(ms) (ms)
-static void vTaskDelay(unsigned ticks) { assert(ticks==1); }
+static void vTaskDelay(unsigned ticks) { assert(ticks==1 || ticks==10); clock_us+=(int64_t)ticks*1000;if(stop_on_wait)session_running=false; }
 static int esp_peer_send_data(intptr_t handle,esp_peer_data_frame_t *frame) {
     assert(handle==1 && frame->size>5 && frame->size<=2053);
     assert(frame->type==ESP_PEER_DATA_CHANNEL_DATA && frame->stream_id==0);
+    if(transient_failures>0 && frame->data[0]==1){--transient_failures;return ESP_PEER_ERR_WOULD_BLOCK;}
     if(force_failure)return ESP_PEER_ERR_WOULD_BLOCK;
     unsigned n=(unsigned)frame->size;
     uint8_t length[4]={(uint8_t)(n>>24),(uint8_t)(n>>16),(uint8_t)(n>>8),(uint8_t)n};
@@ -39,13 +44,30 @@ int main(void) {
     static uint8_t jpeg[262145],packet[JR_WA_VIDEO_DC_CHUNK_SIZE+5];
     for(size_t i=0;i<sizeof(jpeg);i++)jpeg[i]=(uint8_t)((i*17)%251);
     const size_t sizes[]={1,2047,2048,2049,10000,65536,262144};
+    uint32_t retries=0;
+    transient_failures=3; /* Retry the middle chunk without duplicate accepted packets. */
     for(unsigned i=0;i<sizeof(sizes)/sizeof(sizes[0]);i++)
-        assert(send_jpeg_data_channel(jpeg,sizes[i],packet)==ESP_PEER_ERR_NONE);
-    assert(send_jpeg_data_channel(jpeg,262145,packet)==ESP_PEER_ERR_INVALID_ARG);
-    force_failure=true;
-    assert(send_jpeg_data_channel(jpeg,10000,packet)==ESP_PEER_ERR_WOULD_BLOCK);
+        assert(send_jpeg_data_channel(jpeg,sizes[i],packet,&retries)==ESP_PEER_ERR_NONE);
+    assert(retries==3);
+    unsigned clear=0;
+    assert(video_frame_interval(66,66,true,&clear)==86);
+    int interval=86;
+    for(int i=0;i<20;i++)interval=video_frame_interval(interval,66,false,&clear);
+    assert(interval==66);
+    assert(video_frame_interval(245,66,true,&clear)==250);
+    assert(send_jpeg_data_channel(jpeg,262145,packet,NULL)==ESP_PEER_ERR_INVALID_ARG);
+    force_failure=true;int64_t before=clock_us;
+    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WOULD_BLOCK);
+    assert(clock_us-before==JR_WA_VIDEO_DC_WAIT_MS*1000);
+    stop_on_wait=true;
+    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WRONG_STATE);
+    stop_on_wait=false;
+    force_failure=false;
+    session_running=false;
+    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WRONG_STATE);
+    session_running=true;
     peer=0;
-    assert(send_jpeg_data_channel(jpeg,10000,packet)==ESP_PEER_ERR_WRONG_STATE);
+    assert(send_jpeg_data_channel(jpeg,10000,packet,NULL)==ESP_PEER_ERR_WRONG_STATE);
     return 0;
 }
 '''
@@ -77,7 +99,7 @@ eval(input.receiver);
 class PacketTests(unittest.TestCase):
     def test_c_sender_and_browser_receiver(self):
         source = (ROOT / "firmware/module_audio/jr_webrtc_audio.c").read_text()
-        definitions = "\n".join(re.findall(r"^#define JR_WA_VIDEO_DC_(?:CHUNK_SIZE|HEADER_SIZE|END|SEQ_MASK)\s+[^\n]+", source, re.M))
+        definitions = "\n".join(re.findall(r"^#define JR_WA_VIDEO_DC_(?:CHUNK_SIZE|HEADER_SIZE|END|SEQ_MASK|WAIT_MS|RETRY_MS)\s+[^\n]+", source, re.M))
         start = source.index("static int send_jpeg_data_channel(")
         end = source.index("\nstatic void video_send_task(", start)
         receiver_header = (ROOT / "firmware/module_portal/jr_portal_v16.h").read_text()

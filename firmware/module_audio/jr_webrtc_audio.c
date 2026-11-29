@@ -46,6 +46,8 @@
 /* Bound each DataChannel write's peak TLS/SCTP memory use with mDNS active.
  * 128 sequence numbers still cover the configured 262144-byte camera buffer. */
 #define JR_WA_VIDEO_DC_CHUNK_SIZE        2048
+#define JR_WA_VIDEO_DC_WAIT_MS           200
+#define JR_WA_VIDEO_DC_RETRY_MS          10
 #define JR_WA_VIDEO_DC_HEADER_SIZE       5
 #define JR_WA_VIDEO_DC_END               0x80
 #define JR_WA_VIDEO_DC_SEQ_MASK          0x7F
@@ -775,7 +777,7 @@ static int peer_channel_close_handler(esp_peer_data_channel_info_t *ch, void *ct
     return 0;
 }
 
-static int send_jpeg_data_channel(const uint8_t *jpeg, size_t jpeg_size, uint8_t *chunk_buf)
+static int send_jpeg_data_channel(const uint8_t *jpeg, size_t jpeg_size, uint8_t *chunk_buf, uint32_t *retries)
 {
     if (!peer || !video_dc_open || !jpeg || !jpeg_size || !chunk_buf) {
         return ESP_PEER_ERR_WRONG_STATE;
@@ -787,6 +789,7 @@ static int send_jpeg_data_channel(const uint8_t *jpeg, size_t jpeg_size, uint8_t
         return ESP_PEER_ERR_INVALID_ARG;
     }
 
+    const int64_t deadline = esp_timer_get_time() + JR_WA_VIDEO_DC_WAIT_MS * 1000LL;
     size_t offset = 0;
     uint8_t seq = 0;
     while (offset < jpeg_size && session_running && video_dc_open) {
@@ -810,7 +813,16 @@ static int send_jpeg_data_channel(const uint8_t *jpeg, size_t jpeg_size, uint8_t
             .size = (int)(JR_WA_VIDEO_DC_HEADER_SIZE + payload),
         };
 
-        int ret = esp_peer_send_data(peer, &data_frame);
+        int ret;
+        for (;;) {
+            if (!session_running || !video_dc_open) return ESP_PEER_ERR_WRONG_STATE;
+            ret = esp_peer_send_data(peer, &data_frame);
+            if (ret != ESP_PEER_ERR_WOULD_BLOCK) break;
+            if (esp_timer_get_time() >= deadline) return ret;
+            if (retries) ++*retries;
+            TickType_t pause = pdMS_TO_TICKS(JR_WA_VIDEO_DC_RETRY_MS);
+            vTaskDelay(pause ? pause : 1);
+        }
         if (ret != ESP_PEER_ERR_NONE) return ret;
 
         offset += payload;
@@ -818,7 +830,22 @@ static int send_jpeg_data_channel(const uint8_t *jpeg, size_t jpeg_size, uint8_t
         /* Give the transport time to drain the larger number of small writes. */
         if (offset < jpeg_size) vTaskDelay(pdMS_TO_TICKS(1));
     }
-    return ESP_PEER_ERR_NONE;
+    return offset == jpeg_size ? ESP_PEER_ERR_NONE : ESP_PEER_ERR_WRONG_STATE;
+}
+
+static int video_frame_interval(int current, int target, bool congested, unsigned *clear_frames)
+{
+    if (current < target) current = target;
+    if (congested) {
+        *clear_frames = 0;
+        current += 20;
+        if (current > 250) current = 250;
+    } else if (++*clear_frames >= 10) {
+        *clear_frames = 0;
+        current -= 10;
+        if (current < target) current = target;
+    }
+    return current;
 }
 
 static void video_send_task(void *arg)
@@ -846,6 +873,13 @@ static void video_send_task(void *arg)
              initial_name, jr_camera_size_name(initial_size), initial_quality,
              initial_fps, JR_WA_VIDEO_DC_CHUNK_SIZE);
     log_heap_state("video_task_ready");
+    int interval_ms = 1000 / initial_fps;
+    jr_wa_video_profile_t paced_profile = initial_profile;
+    unsigned clear_frames = 0;
+    uint32_t total_retries = 0, report_frames = 0;
+    uint32_t sent_frames = 0, send_errors = 0;
+    const int64_t flow_started = esp_timer_get_time();
+    int64_t report_started = flow_started;
 
     while (session_running) {
         if (!get_peer_connected() || !video_dc_open || !peer) {
@@ -877,7 +911,19 @@ static void video_send_task(void *arg)
             continue;
         }
 
-        int ret = send_jpeg_data_channel(frame.data, frame.len, chunk_buf);
+        uint32_t retries = 0;
+        int ret = send_jpeg_data_channel(frame.data, frame.len, chunk_buf, &retries);
+        total_retries += retries;
+        if (!session_running || !video_dc_open) {
+            jr_camera_jpeg_release(&frame);
+            break;
+        }
+        int target_ms = 1000 / frame_fps;
+        if (profile != paced_profile) {
+            interval_ms = target_ms; clear_frames = 0; paced_profile = profile;
+        }
+        interval_ms = video_frame_interval(interval_ms, target_ms,
+                                           retries != 0 || ret != ESP_PEER_ERR_NONE, &clear_frames);
         portENTER_CRITICAL(&state_lock);
         if (ret == ESP_PEER_ERR_NONE) {
             status_state.video_frames++;
@@ -886,8 +932,8 @@ static void video_send_task(void *arg)
             status_state.video_drops++;
             status_state.video_send_errors++;
         }
-        uint32_t sent_frames = status_state.video_frames;
-        uint32_t send_errors = status_state.video_send_errors;
+        sent_frames = status_state.video_frames;
+        send_errors = status_state.video_send_errors;
         portEXIT_CRITICAL(&state_lock);
 
         if (ret != ESP_PEER_ERR_NONE && (send_errors == 1U || send_errors % 50U == 0U)) {
@@ -897,7 +943,8 @@ static void video_send_task(void *arg)
         if (ret == ESP_PEER_ERR_WOULD_BLOCK) {
             ESP_LOGW(TAG, "VIDEO_DC_DROP buffer_full bytes=%u", (unsigned)frame.len);
         } else if (ret != ESP_PEER_ERR_NONE) {
-            ESP_LOGW(TAG, "VIDEO_DC_SEND_ERROR ret=%d bytes=%u", ret, (unsigned)frame.len);
+            ESP_LOGW(TAG, "VIDEO_DC_SEND_ERROR ret=%d reason=%s bytes=%u", ret,
+                     ret == ESP_PEER_ERR_NO_MEM ? "no_memory" : "transport", (unsigned)frame.len);
         } else if ((sent_frames % 25U) == 0U) {
             ESP_LOGI(TAG, "WEBRTC_JPEG frames=%lu profile=%s size=%ux%u quality=%d bytes=%u",
                      (unsigned long)sent_frames, profile_name, frame.width, frame.height,
@@ -906,7 +953,16 @@ static void video_send_task(void *arg)
 
         jr_camera_jpeg_release(&frame);
 
-        int frame_ms = frame_fps > 0 ? (1000 / frame_fps) : 100;
+        int64_t now = esp_timer_get_time();
+        if (now - report_started >= 5000000LL) {
+            ESP_LOGI(TAG, "VIDEO_FLOW profile=%s target_fps=%d sent_fps=%.2f frames=%lu send_errors=%lu retries=%lu interval_ms=%d",
+                     profile_name, frame_fps, (sent_frames-report_frames)*1000000.0/(now-report_started),
+                     (unsigned long)sent_frames, (unsigned long)send_errors,
+                     (unsigned long)total_retries, interval_ms);
+            log_heap_state("video_flow");
+            report_frames = sent_frames; report_started = now;
+        }
+        int frame_ms = interval_ms;
         int64_t elapsed_ms = (esp_timer_get_time() - started_us) / 1000;
         if (elapsed_ms < frame_ms) {
             vTaskDelay(pdMS_TO_TICKS(frame_ms - (int)elapsed_ms));
@@ -915,6 +971,9 @@ static void video_send_task(void *arg)
         }
     }
 
+    ESP_LOGI(TAG, "VIDEO_FLOW_END frames=%lu send_errors=%lu retries=%lu duration_ms=%lu",
+             (unsigned long)sent_frames, (unsigned long)send_errors,
+             (unsigned long)total_retries, (unsigned long)((esp_timer_get_time()-flow_started)/1000));
     heap_caps_free(chunk_buf);
     video_task_handle = NULL;
     vTaskDelete(NULL);
@@ -1334,22 +1393,31 @@ static void stop_session(void)
     xSemaphoreGive(session_mutex);
 }
 
+static int send_remote_signal(esp_peer_msg_t *msg)
+{
+    if (!session_mutex || xSemaphoreTake(session_mutex, pdMS_TO_TICKS(1000)) != pdTRUE)
+        return ESP_PEER_ERR_WRONG_STATE;
+    int ret = peer && session_running ? esp_peer_send_msg(peer, msg) : ESP_PEER_ERR_WRONG_STATE;
+    xSemaphoreGive(session_mutex);
+    return ret;
+}
+
 static int send_remote_sdp(const char *sdp)
 {
-    if (!peer || !sdp) return -1;
+    if (!sdp) return ESP_PEER_ERR_INVALID_ARG;
     esp_peer_msg_t msg = {
         .type = ESP_PEER_MSG_TYPE_SDP,
         .data = (uint8_t *)sdp,
         .size = (int)strlen(sdp),
     };
-    int ret = esp_peer_send_msg(peer, &msg);
+    int ret = send_remote_signal(&msg);
     ESP_LOGI(TAG, "SIGNAL_REMOTE answer ret=%d bytes=%d", ret, msg.size);
     return ret;
 }
 
 static int send_remote_candidate(const char *candidate)
 {
-    if (!peer || !candidate || !candidate[0]) return -1;
+    if (!candidate || !candidate[0]) return ESP_PEER_ERR_INVALID_ARG;
 
     ESP_LOGI(TAG, "REMOTE_CANDIDATE raw=\"%s\"", candidate);
 
@@ -1358,7 +1426,7 @@ static int send_remote_candidate(const char *candidate)
         .data = (uint8_t *)candidate,
         .size = (int)strlen(candidate),
     };
-    int ret = esp_peer_send_msg(peer, &msg);
+    int ret = send_remote_signal(&msg);
     ESP_LOGI(TAG, "SIGNAL_REMOTE candidate ret=%d bytes=%d", ret, msg.size);
     return ret;
 }
@@ -1562,6 +1630,10 @@ static esp_err_t signal_post_handler(httpd_req_t *req)
     }
 
     cJSON_Delete(root);
+    if (ret == ESP_PEER_ERR_WRONG_STATE) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "Live session is no longer active");
+    }
     if (ret != 0) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "peer signaling failed");
     }

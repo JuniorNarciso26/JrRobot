@@ -4,6 +4,52 @@ Branch `test/voice-unified`; firmware `JrBot_V2.2_VOICE_UNIFIED`.
 Criada a partir de `main` V2.1 (`cb3c004`) e incorporando o teste BabyTalk/painel
 aprovado (`4c065844`). As branches aprovadas permanecem preservadas.
 
+## Live — comparação com main e revisão de fluxo (29/11)
+
+O log 84 confirmou main V2.1 `cb3c0048` com a mesma saturação de transporte.
+No trecho QVGA entre contadores de quadros: main ~6,4 FPS, V2.2 `61190288`
+~8,1 FPS. Durações e imagens diferem; isso não é benchmark controlado.
+Os retornos `VIDEO_DC_SEND_ERROR ret=-2` também indicam falta de memória do
+transporte (5 no log 84, 1 no log 83), além dos avisos de fila cheia. A ausência
+literal de `ESP_ERR_NO_MEM` não significa que não houve esse tipo de falha.
+
+### Alteração para comparação
+
+- Mantém resolução, qualidade JPEG, FPS alvo, áudio, tamanho dos pacotes e filas.
+- Em `WOULD_BLOCK`, espera 10 ms e repete **a mesma parte** da imagem. A janela
+  para essas tentativas é 200 ms por quadro; outros erros não são repetidos.
+  Encerrar a sessão interrompe as tentativas. Não conta quadro parcial como enviado.
+- O intervalo de captura cresce 20 ms sob pressão, até 250 ms. Após 10 quadros
+  sem pressão, diminui 10 ms em direção ao intervalo do perfil. O FPS efetivo
+  pode diminuir para manter imagens completas e limitar fila/latência.
+- `VIDEO_FLOW` a cada 5 s informa FPS aceito pelo transporte, total de quadros,
+  erros de envio, tentativas e intervalo atual; `HEAP stage=video_flow` registra
+  a memória. `VIDEO_FLOW_END` informa o total ao encerrar. Esses números não
+  comprovam recepção/renderização no navegador; comparar também o FPS da tela.
+- A sinalização do navegador é processada em sequência, remove candidatos UDP
+  duplicados e deixa de enviar candidatos TCP (o peer está configurado sem TCP).
+  A identificação de sessão impede trabalho assíncrono antigo de afetar uma nova Live.
+- O envio de SDP/candidatos no firmware é protegido pelo mutex da sessão; uma
+  mensagem após fechamento retorna HTTP 409, preservando HTTP 500 para falhas
+  efetivas do peer ativo. O limite de candidatos permanece 4.
+
+### Teste na placa
+
+1. Reinstale `test/voice-unified` pelo INSTALAR, confira o novo commit no status,
+   reinicie, conecte Serial e use apenas uma aba de Live.
+2. Deixe autônomo e TTS desligados. Registre memória em repouso e tire uma foto.
+3. Teste VGA 640x480 por 60 s; encerre, aguarde 15 s e registre memória.
+4. Teste QVGA 320x240 por 60 s e repita o encerramento. Depois, reabra a Live
+   para verificar mensagens atrasadas; teste áudio nos dois sentidos.
+5. Exporte log completo e JSON de memória, incluindo amostras durante a Live.
+   Compare `VIDEO_FLOW`, descartes, FPS do navegador e menor margem de RAM/DMA.
+
+Testes host executam o emissor C e o remontador JS reais, simulando fila cheia
+no meio do JPEG, recuperação, saturação permanente e parada durante a espera.
+Também exercitam o mutex C e o JS real para duplicatas, cancelamento durante
+negociação, mensagens em sequência e eventos antigos de DataChannel. A compilação
+Xtensa e o ganho físico dependem do instalador e do teste na placa.
+
 ## Revisão após o log 82 — teste pendente na placa
 
 - Staging reduzido de 30+30 KiB para **20+20 KiB**, com tiles de 8 KiB:
